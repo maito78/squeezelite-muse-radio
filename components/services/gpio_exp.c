@@ -17,6 +17,7 @@
 #include "driver/gpio.h"
 #include "driver/i2c.h"
 #include "driver/spi_master.h"
+#include "driver/adc.h"
 #include "gpio_exp.h"
 
 #define GPIO_EXP_INTR	0x100
@@ -46,6 +47,8 @@ typedef struct gpio_exp_s {
 		TimerHandle_t timer;
 	} isr[32];
 	struct gpio_exp_model_s const *model;
+	struct gpio_exp_adc_s adc;
+	TimerHandle_t poll_timer;
 } gpio_exp_t;
 
 typedef struct {
@@ -87,8 +90,12 @@ static void 	aw9523_set_direction(gpio_exp_t* self);
 static uint32_t aw9523_read(gpio_exp_t* self);
 static void 	aw9523_write(gpio_exp_t* self);
 
+static esp_err_t adckeys_init(gpio_exp_t* self);
+static uint32_t  adckeys_read(gpio_exp_t* self);
+
 static void   service_handler(void *arg);
 static void   debounce_handler( TimerHandle_t xTimer );
+static void   poll_handler( TimerHandle_t xTimer );
 
 static esp_err_t i2c_write(uint8_t port, uint8_t addr, uint8_t reg, uint32_t data, int len);
 static uint32_t  i2c_read(uint8_t port, uint8_t addr, uint8_t reg, int len);
@@ -105,7 +112,12 @@ static const struct gpio_exp_model_s {
 	void      (*write)(gpio_exp_t* self);
 	void      (*set_direction)(gpio_exp_t* self);
 	void      (*set_pull_mode)(gpio_exp_t* self);
+	bool      polled;		// no interrupt line: read periodically instead
 } registered[] = {
+	{ .model = "adckeys",
+	  .polled = true,
+	  .init = adckeys_init,
+	  .read = adckeys_read, },
 	{ .model = "mpr121",
 	  .trigger = GPIO_INTR_LOW_LEVEL,
 	  .init = mpr121_init,
@@ -184,6 +196,9 @@ gpio_exp_t* gpio_exp_create(const gpio_exp_config_t *config) {
 	}
 		
 	memcpy(&expander->phy, &config->phy, sizeof(struct gpio_exp_phy_s));
+	memcpy(&expander->adc, &config->adc, sizeof(struct gpio_exp_adc_s));
+	// a resistor ladder has as many "GPIO" as it has levels
+	uint8_t count = expander->model->polled && expander->adc.count ? expander->adc.count : config->count;
 
 	// try to initialize the expander if required
 	if (expander->model->init && expander->model->init(expander) != ESP_OK) {
@@ -193,7 +208,7 @@ gpio_exp_t* gpio_exp_create(const gpio_exp_config_t *config) {
 
 	n_expanders++;
 	expander->first = config->base;
-	expander->last = config->base + config->count - 1;
+	expander->last = config->base + count - 1;
 	expander->intr = config->intr;
 	expander->mutex = xSemaphoreCreateMutex();
 
@@ -228,9 +243,14 @@ gpio_exp_t* gpio_exp_create(const gpio_exp_config_t *config) {
 		
 		gpio_set_intr_type(config->intr, expander->model->trigger);		
 		gpio_isr_handler_add(config->intr, intr_isr_handler, expander);
-		gpio_intr_enable(config->intr);						
+		gpio_intr_enable(config->intr);
+	} else if (expander->model->polled) {
+		// no interrupt line, so simulate one by polling: the service task does the read
+		uint16_t poll = expander->adc.poll ? expander->adc.poll : 30;
+		expander->poll_timer = xTimerCreate("gpioExpPoll", pdMS_TO_TICKS(poll), pdTRUE, expander, poll_handler);
+		xTimerStart(expander->poll_timer, portMAX_DELAY);
 	}
-	
+
 	ESP_LOGI(TAG, "Create GPIO expander %s at base %u with intr %d at @%x on port/host %d/%d", config->model, config->base, config->intr, config->phy.addr, config->phy.port, config->phy.host);
 	return expander;
 }
@@ -437,6 +457,17 @@ static void IRAM_ATTR intr_isr_handler(void* arg) {
 }
 
 /****************************************************************************************
+ * Polling timer for expanders without interrupt: hand over to service task to read
+ */
+static void poll_handler( TimerHandle_t xTimer ) {
+	gpio_exp_t *self = (gpio_exp_t*) pvTimerGetTimerID(xTimer);
+	// nobody has registered an input yet, no need to read
+	if (!self->r_mask) return;
+	self->intr_pending = true;
+	xTaskNotify(service_task, GPIO_EXP_INTR, eSetValueWithOverwrite);
+}
+
+/****************************************************************************************
  * INTR debounce handler
  */
 static void debounce_handler( TimerHandle_t xTimer ) {
@@ -461,7 +492,7 @@ void service_handler(void *arg) {
 				gpio_exp_t *expander = expanders + i;
 
 				// no interrupt for that gpio or not pending (safe as interrupt is disabled)
-				if (expander->intr < 0 || !expander->intr_pending) continue;
+				if ((expander->intr < 0 && !expander->model->polled) || !expander->intr_pending) continue;
 
 				xSemaphoreTake(expander->mutex, pdMS_TO_TICKS(50));
 
@@ -471,7 +502,7 @@ void service_handler(void *arg) {
 				
 				// re-enable interrupt now that it has been cleared
 				expander->intr_pending = false;
-				gpio_intr_enable(expander->intr);				
+				if (expander->intr >= 0) gpio_intr_enable(expander->intr);
 				
 				uint32_t pending = expander->pending | ((expander->shadow ^ value) & expander->r_mask);
 				expander->shadow = value;
@@ -820,4 +851,44 @@ static uint32_t spi_read(spi_device_handle_t handle, uint8_t addr, uint8_t reg, 
 	free(transaction);
 
 	return data;
+}
+
+/****************************************************************************************
+ * ADCKEYS : keys on a resistor ladder read by one ADC1 channel (e.g. Muse Radio S3)
+ * Each key gives a distinct voltage. Key n is reported as virtual GPIO <base>+n, which
+ * reads 0 while the key is pressed and 1 otherwise (use "type":"BUTTON_LOW").
+ * config: model=adckeys,base=<n>,addr=<adc1 channel>,levels=<l0>:<l1>:...[,tolerance=<n>][,poll=<ms>]
+ */
+static esp_err_t adckeys_init(gpio_exp_t* self) {
+	if (!self->adc.count) {
+		ESP_LOGE(TAG, "adckeys needs levels=<raw0>:<raw1>:...");
+		return ESP_ERR_INVALID_ARG;
+	}
+	if (!self->adc.tolerance) self->adc.tolerance = 250;
+
+	adc1_config_width(ADC_WIDTH_BIT_12);
+	if (adc1_config_channel_atten(self->phy.addr, ADC_ATTEN_DB_12) != ESP_OK) {
+		ESP_LOGE(TAG, "adckeys: invalid ADC1 channel %u", self->phy.addr);
+		return ESP_ERR_INVALID_ARG;
+	}
+
+	ESP_LOGI(TAG, "adckeys on ADC1 channel %u with %u keys, tolerance %d, idle reading %d",
+	         self->phy.addr, self->adc.count, self->adc.tolerance, adc1_get_raw(self->phy.addr));
+	return ESP_OK;
+}
+
+static uint32_t adckeys_read(gpio_exp_t* self) {
+	int raw = 0;
+	for (int i = 0; i < 4; i++) raw += adc1_get_raw(self->phy.addr);
+	raw /= 4;
+
+	// find the nearest level, accept it only within tolerance
+	int nearest = -1, best = self->adc.tolerance;
+	for (int i = 0; i < self->adc.count; i++) {
+		int diff = abs(self->adc.levels[i] - raw);
+		if (diff < best) { best = diff; nearest = i; }
+	}
+
+	ESP_LOGD(TAG, "adckeys raw %d => key %d", raw, nearest);
+	return nearest < 0 ? ~0UL : ~(1UL << nearest);
 }

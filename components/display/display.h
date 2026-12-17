@@ -42,3 +42,18 @@ void displayer_artwork(uint8_t *data);
 void displayer_timer(enum displayer_time_e mode, int elapsed, int duration);
 bool displayer_can_artwork(void);
 char * display_get_supported_drivers(void);
+
+/* Status screen shown until a music server (LMS) or a sink (AirPlay/Spotify) takes the
+   display: a header naming the firmware, a colored heading and a few lines of text.
+   <body> may hold '\n' and is word-wrapped. Ignored on displays smaller than 128x64. */
+enum displayer_status_e { DISPLAYER_STATUS_INFO, DISPLAYER_STATUS_OK, DISPLAYER_STATUS_WAIT, DISPLAYER_STATUS_ERROR };
+void displayer_status(enum displayer_status_e level, const char *heading, const char *body, ...);
+void displayer_status_release(void);
+void displayer_status_title(const char *title);	// NULL restores the default
+
+/* Screen calibration: the radio restarts with the whole panel as framebuffer, the user moves
+   each edge with the knob, then the visible area is saved in display_config.
+   NVS "display_calib" holds the config to restore while a calibration is pending. */
+char *display_config_with_area(const char *config, int width, int height, int x, int y);
+bool display_calibration_pending(void);
+void display_calibration_request(void);		// saves state and restarts

@@ -1,6 +1,9 @@
 #ifdef NETWORK_WIFI_LOG_LEVEL
 #define LOG_LOCAL_LEVEL NETWORK_WIFI_LOG_LEVEL
 #endif
+#include "display.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/timers.h"
 #include "network_wifi.h"
 #include <string.h>
 #include "cJSON.h"
@@ -668,6 +671,64 @@ bool network_wifi_get_config_for_ssid(wifi_config_t* config, const char* ssid) {
     return true;
 }
 
+/* Routers often ignore a first attempt (band steering, busy channel, mesh nodes waking up),
+   so a new connection is tried several times before the failure reaches the network manager */
+#define WIFI_CONNECT_ATTEMPTS 5
+#define WIFI_RETRY_DELAY_MS 1500
+static int connect_attempt;
+static char connect_ssid[33];
+static TimerHandle_t retry_timer;
+
+static void network_wifi_retry_timer(TimerHandle_t timer) {
+    esp_err_t err = esp_wifi_connect();
+    if (err != ESP_OK) ESP_LOGW(TAG, "Retry: esp_wifi_connect failed %s", esp_err_to_name(err));
+}
+
+/* returns true when the disconnection was absorbed by a retry */
+static bool network_wifi_retry(wifi_event_sta_disconnected_t* s) {
+    if (!connect_attempt || connect_attempt >= WIFI_CONNECT_ATTEMPTS ||
+        s->reason == WIFI_REASON_ASSOC_LEAVE || s->reason == WIFI_REASON_ROAMING) return false;
+    connect_attempt++;
+    ESP_LOGW(TAG, "Connection to %s failed (%d), attempt %d of %d", connect_ssid, s->reason, connect_attempt, WIFI_CONNECT_ATTEMPTS);
+    displayer_status(DISPLAYER_STATUS_WAIT, "Connecting to Wi-Fi", "%s\nattempt %d of %d", connect_ssid, connect_attempt, WIFI_CONNECT_ATTEMPTS);
+    if (!retry_timer) retry_timer = xTimerCreate("wifiRetry", pdMS_TO_TICKS(WIFI_RETRY_DELAY_MS), pdFALSE, NULL, network_wifi_retry_timer);
+    xTimerStart(retry_timer, portMAX_DELAY);
+    return true;
+}
+
+/* explain a failed/lost connection on the screen, in words a user can act on */
+static void network_wifi_status_disconnected(wifi_event_sta_disconnected_t* s) {
+    const char* hint;
+    char ssid[33] = { };
+    memcpy(ssid, s->ssid, s->ssid_len < 32 ? s->ssid_len : 32);
+
+    switch (s->reason) {
+        case WIFI_REASON_ROAMING:
+        case WIFI_REASON_ASSOC_LEAVE:   // we disconnected ourselves
+            return;
+        case WIFI_REASON_NO_AP_FOUND:
+            hint = "Network not found. The radio only sees 2.4 GHz Wi-Fi.";
+            break;
+        case WIFI_REASON_4WAY_HANDSHAKE_TIMEOUT:
+        case WIFI_REASON_HANDSHAKE_TIMEOUT:
+        case WIFI_REASON_MIC_FAILURE:
+            hint = "Wrong password?";
+            break;
+        case WIFI_REASON_AUTH_EXPIRE:
+        case WIFI_REASON_AUTH_FAIL:
+        case WIFI_REASON_ASSOC_EXPIRE:
+            hint = "The router did not answer. Try closer to it, or set its security to WPA2/WPA3.";
+            break;
+        case WIFI_REASON_BEACON_TIMEOUT:
+            hint = "Signal lost.";
+            break;
+        default:
+            hint = get_disconnect_code_desc(s->reason);
+            break;
+    }
+    displayer_status(DISPLAYER_STATUS_ERROR, "Wi-Fi connection failed", "%s\n%s (code %d)", ssid, hint, s->reason);
+}
+
 static void network_wifi_event_handler(void* arg, esp_event_base_t event_base, int32_t event_id, void* event_data) {
     if (event_base != WIFI_EVENT)
         return;
@@ -744,6 +805,8 @@ static void network_wifi_event_handler(void* arg, esp_event_base_t event_base, i
             }
             FREE_AND_NULL(bssid);
             FREE_AND_NULL(ssid);
+            // connected: later disconnections are real losses, not failed attempts
+            connect_attempt = 0;
             network_async(EN_CONNECTED);
 
         } break;
@@ -769,6 +832,9 @@ static void network_wifi_event_handler(void* arg, esp_event_base_t event_base, i
             char* bssid = network_manager_alloc_get_mac_string(s->bssid);
             ESP_LOGW(TAG, "WIFI_EVENT_STA_DISCONNECTED. From BSSID: %s, reason code: %d (%s)", STR_OR_BLANK(bssid), s->reason, get_disconnect_code_desc(s->reason));
             FREE_AND_NULL(bssid);
+            if (network_wifi_retry(s)) break;
+            connect_attempt = 0;
+            network_wifi_status_disconnected(s);
             if (s->reason == WIFI_REASON_ROAMING) {
                 ESP_LOGI(TAG, "WiFi Roaming to new access point");
             } else {
@@ -910,6 +976,10 @@ esp_netif_t* network_wifi_config_ap() {
         ESP_LOGI(TAG, "AP Password: %s", (char*)ap_config.ap.password);
     }
     FREE_AND_NULL(value);
+
+    displayer_status(DISPLAYER_STATUS_WAIT, "Wi-Fi setup",
+                     "1. On your phone, join the Wi-Fi\n   %s\n   password: %s\n2. Open http://" IPSTR "\n3. Choose your home Wi-Fi",
+                     (char*)ap_config.ap.ssid, (char*)ap_config.ap.password, IP2STR(&info.ip));
 
     value = config_alloc_get_default(NVS_TYPE_STR, "ap_channel", STR(CONFIG_DEFAULT_AP_CHANNEL), 0);
     if (value != NULL) {
@@ -1158,11 +1228,18 @@ esp_err_t network_wifi_connect(const char* ssid, const char* password) {
     esp_wifi_disconnect();
 
     config.sta.scan_method = WIFI_ALL_CHANNEL_SCAN;
+    // accept WPA3 routers that only allow the hash-to-element SAE method (zeroed config means
+    // hunting-and-pecking only, and such routers silently ignore the authentication request)
+    config.sta.sae_pwe_h2e = WPA3_SAE_PWE_BOTH;
     if ((err = esp_wifi_set_config(WIFI_IF_STA, &config)) != ESP_OK) {
         ESP_LOGE(TAG, "Failed to set STA configuration. Error %s", esp_err_to_name(err));
     }
     if (err == ESP_OK) {
         ESP_LOGI(TAG, "Wifi Connecting to %s...", ssid);
+        displayer_status(DISPLAYER_STATUS_WAIT, "Connecting to Wi-Fi", "%s", ssid);
+        strlcpy(connect_ssid, ssid, sizeof(connect_ssid));
+        if (retry_timer) xTimerStop(retry_timer, 0);
+        connect_attempt = 1;
         if ((err = esp_wifi_connect()) != ESP_OK) {
             ESP_LOGE(TAG, "Failed to initiate wifi connection. Error %s", esp_err_to_name(err));
         }

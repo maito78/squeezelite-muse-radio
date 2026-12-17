@@ -83,14 +83,32 @@ const DefaultNumVal defaultNumVals[] = {
     {"ota_stack", OTA_STACK_SIZE, 0},
     {"ota_prio", OTA_TASK_PRIOTITY, 1}
 };
+extern void display_calibration_run(void);
+#include "gpio_exp.h"
+
+#ifdef CONFIG_MUSE_RADIO
+/* Muse Radio S3 defaults that stay editable from the web UI (NVS), unlike the locked
+   DAC/SPI settings. The panel's frame hides about 12 pixels on the left and right, so the
+   framebuffer is 296 wide and shifted by 12 columns ("y=" is the column offset when rotated).
+   Keys of the resistor ladder (GPIO1 = ADC1 channel 0) appear as GPIO 100..103.
+   Battery gauge is GPIO13 = ADC2 channel 2: raw 2000 is empty (3.0V) for one cell. */
+#define DEFAULT_DISPLAY_CONFIG "SPI,width=296,height=240,cs=40,reset=9,back=41,speed=20000000,VFlip,driver=ST7789:y=12,rotate,cswap"
+#define DEFAULT_ACTRLS_CONFIG  "buttons"
+#define DEFAULT_BAT_CONFIG     "channel=2,unit=2,scale=6.14,atten=3,cells=1"
+#else
+#define DEFAULT_DISPLAY_CONFIG CONFIG_DISPLAY_CONFIG
+#define DEFAULT_ACTRLS_CONFIG  ""
+#define DEFAULT_BAT_CONFIG     ""
+#endif
+
 const DefaultStringVal defaultStringVals[] = {
     {"equalizer", ""},
     {"loudness", "0"},
-    {"actrls_config", ""},
+    {"actrls_config", DEFAULT_ACTRLS_CONFIG},
     {"lms_ctrls_raw", "n"},
     {"rotary_config", CONFIG_ROTARY_ENCODER},
 	{"volume_rotary", CONFIG_VOLUME_ROTARY_ENCODER},
-    {"display_config", CONFIG_DISPLAY_CONFIG},
+    {"display_config", DEFAULT_DISPLAY_CONFIG},
     {"eth_config", CONFIG_ETH_CONFIG},
     {"i2c_config", CONFIG_I2C_CONFIG},
     {"spi_config", CONFIG_SPI_CONFIG},
@@ -102,7 +120,7 @@ const DefaultStringVal defaultStringVals[] = {
     {"dac_controlset", ""},
     {"jack_mutes_amp", "n"},
     {"gpio_exp_config", CONFIG_GPIO_EXP_CONFIG},
-    {"bat_config", ""},
+    {"bat_config", DEFAULT_BAT_CONFIG},
     {"metadata_config", ""},
     {"telnet_enable", ""},
     {"telnet_buffer", "40000"},
@@ -400,12 +418,23 @@ void app_main()
 	MEMTRACE_PRINT_DELTA();
 	ESP_LOGI(TAG,"Initializing display");
 	display_init("SqueezeESP32");
+	// a pending calibration runs first, so that a button still held cannot request it again
+	// (each request restarts, and repeated restarts without network end in recovery mode)
+	if (!is_recovery_running && display_calibration_pending()) {
+		halSTORAGE_RebootCounterUpdate(0);
+		display_calibration_run();
+	}	
+#ifdef CONFIG_MUSE_RADIO
+	// holding button 1 (first key of the resistor ladder) at startup opens the screen calibration
+	if (!is_recovery_running && gpio_get_level_x(100) == 0) display_calibration_request();
+#endif
 	MEMTRACE_PRINT_DELTA();
 	char *target = config_alloc_get_str("target", CONFIG_TARGET, NULL);
 	if (target) {
 		target_init(target);
 		free(target);
 	}
+	if (!is_recovery_running) displayer_status(DISPLAYER_STATUS_INFO, "Starting", "Starting audio and network...");
 	ESP_LOGI(TAG,"Initializing led_vu");
 	led_vu_init();
 
@@ -414,6 +443,9 @@ void app_main()
 			GDS_ClearExt(display, true);
 			GDS_SetFont(display, &Font_line_2 );
 			GDS_TextPos(display, GDS_FONT_DEFAULT, GDS_TEXT_CENTERED, GDS_TEXT_CLEAR | GDS_TEXT_UPDATE, "RECOVERY");
+			// on large screens, explain instead (small ones keep the plain "RECOVERY")
+			displayer_status_title("Squeezelite - RECOVERY mode");
+			displayer_status(DISPLAYER_STATUS_WAIT, "Recovery mode", "Starting the network.\nUse the web page to update the firmware or to restart into Squeezelite.");
 		}
 		if(led_display) {
 			led_vu_color_yellow(LED_VU_BRIGHT);

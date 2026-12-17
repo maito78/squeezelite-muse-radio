@@ -27,9 +27,15 @@ typedef struct {
 		struct {				// for SPI
 			uint32_t speed;	
 			uint8_t host;	
-			uint8_t cs_pin; 		
+			uint8_t cs_pin;
 		};
-	} phy;	
+	} phy;
+	struct gpio_exp_adc_s {		// for "adckeys": resistor ladder on one ADC1 channel (phy.addr = channel)
+		uint8_t count;			// number of levels found in "levels="
+		int16_t levels[8];		// raw 12-bit reading for each key, key n is GPIO base+n
+		int16_t tolerance;		// max distance between reading and level to accept a key
+		uint16_t poll;			// polling period in ms (no interrupt available)
+	} adc;
 } gpio_exp_config_t;
 
 // set <intr> to -1 and <queue> to NULL if there is no interrupt

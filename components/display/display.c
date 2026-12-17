@@ -450,6 +450,8 @@ void displayer_control(enum displayer_cmd_e cmd, ...) {
 	switch(cmd) {
 	case DISPLAYER_ACTIVATE: {	
 		char *header = va_arg(args, char*);
+		// AirPlay/Spotify now drive the screen
+		displayer_status_release();
 		displayer.artwork.active = displayer.artwork.enable && va_arg(args, int);
 		strncpy(displayer.header, header, HEADER_SIZE);
 		displayer.header[HEADER_SIZE] = '\0';
@@ -537,4 +539,173 @@ char * display_get_supported_drivers(void){
 	}
 	strcat(supported_drivers,">");
 	return supported_drivers;
+}
+
+/****************************************************************************************
+ * Status screen (network setup, connection, errors) until LMS/AirPlay/Spotify owns the screen
+ */
+#include <stdarg.h>
+#include "esp_ota_ops.h"
+
+static struct {
+	SemaphoreHandle_t mutex;
+	bool released;
+} status = { };
+
+#ifdef CONFIG_MUSE_RADIO
+#define STATUS_TITLE "Squeezelite for Muse Radio"
+#else
+#define STATUS_TITLE "Squeezelite-ESP32"
+#endif
+static const char *status_title = STATUS_TITLE;
+
+void displayer_status_title(const char *title) { status_title = title ? title : STATUS_TITLE; }
+
+// RGB565 colors, chosen to stay readable if the panel swaps red and blue
+#define STATUS_GREY   0x8410
+#define STATUS_ACCENT 0x07FF	// cyan
+static const int status_colors[] = { [DISPLAYER_STATUS_INFO] = GDS_COLOR_WHITE, [DISPLAYER_STATUS_OK] = 0x07E0, 
+									 [DISPLAYER_STATUS_WAIT] = 0xFFE0, [DISPLAYER_STATUS_ERROR] = 0xF800 };
+
+// draw <text> word-wrapped from line y, returns next y
+static int status_wrap(const char *text, int x, int y, int width, int color) {
+	char line[64];
+	const char *p = text;
+	int height = GDS_FontGetHeight(display) + 3;
+
+	while (*p && y + height <= GDS_GetHeight(display)) {
+		int len = 0, fit = 0;
+		// grow the line word by word while it fits
+		while (p[len] && p[len] != '\n' && len < sizeof(line) - 1) {
+			int end = len;
+			while (p[end] && p[end] != ' ' && p[end] != '\n' && end < sizeof(line) - 1) end++;
+			memcpy(line, p, end); line[end] = '\0';
+			if (GDS_FontMeasureString(display, line) > width && fit) break;
+			fit = len = end;
+			if (p[len] == ' ') len++;
+		}
+		if (!fit) fit = len;
+		memcpy(line, p, fit); line[fit] = '\0';
+		GDS_FontDrawString(display, x, y, line, color);
+		y += height;
+		p += len ? len : fit;
+		while (*p == ' ') p++;
+		if (*p == '\n') p++;
+	}
+	return y;
+}
+
+void displayer_status(enum displayer_status_e level, const char *heading, const char *body, ...) {
+	if (!display || status.released || GDS_GetWidth(display) < 128 || GDS_GetHeight(display) < 64) return;
+	if (!status.mutex) status.mutex = xSemaphoreCreateMutex();
+
+	char *text = NULL;
+	if (body) {
+		va_list args;
+		va_start(args, body);
+		vasprintf(&text, body, args);
+		va_end(args);
+	}
+
+	xSemaphoreTake(status.mutex, portMAX_DELAY);
+	if (status.released) goto done;
+
+	int width = GDS_GetWidth(display), height = GDS_GetHeight(display), margin = 6;
+	bool big = height >= 160;
+	GDS_Clear(display, GDS_COLOR_BLACK);
+
+	// header: firmware name and build date
+	GDS_SetFont(display, big ? &Font_droid_sans_fallback_15x17 : &Font_droid_sans_fallback_11x13);
+	GDS_FontDrawString(display, margin, margin, status_title, STATUS_ACCENT);
+	int y = margin + GDS_FontGetHeight(display) + 2;
+	if (big) {
+		const esp_app_desc_t *app = esp_ota_get_app_description();
+		char build[48];
+		snprintf(build, sizeof(build), "firmware %s", app->date);
+		GDS_SetFont(display, &Font_droid_sans_fallback_11x13);
+		GDS_FontDrawString(display, margin, y, build, STATUS_GREY);
+		y += GDS_FontGetHeight(display) + 4;
+	}
+	GDS_DrawBox(display, margin, y, width - margin - 1, y, STATUS_GREY, true);
+	y += big ? 12 : 4;
+
+	// heading and body
+	if (heading) {
+		GDS_SetFont(display, big ? &Font_droid_sans_fallback_24x28 : &Font_droid_sans_fallback_11x13);
+		y = status_wrap(heading, margin, y, width - 2 * margin, status_colors[level]) + (big ? 6 : 2);
+	}
+	if (text) {
+		GDS_SetFont(display, big ? &Font_droid_sans_fallback_15x17 : &Font_droid_sans_fallback_11x13);
+		status_wrap(text, margin, y, width - 2 * margin, GDS_COLOR_WHITE);
+	}
+
+	GDS_Update(display);
+
+done:
+	xSemaphoreGive(status.mutex);
+	free(text);
+}
+
+void displayer_status_release(void) {
+	if (!status.mutex) status.mutex = xSemaphoreCreateMutex();
+	xSemaphoreTake(status.mutex, portMAX_DELAY);
+	status.released = true;
+	xSemaphoreGive(status.mutex);
+}
+
+/****************************************************************************************
+ * Screen calibration helpers
+ */
+#include "esp_system.h"
+
+// copy <config> replacing width/height and the driver's x/y offsets (x = row, y = column)
+char *display_config_with_area(const char *config, int width, int height, int x, int y) {
+	char *out = calloc(1, strlen(config) + 64), *copy = strdup(config), *save = NULL;
+	for (char *item = strtok_r(copy, ",", &save); item; item = strtok_r(NULL, ",", &save)) {
+		if (!strncasecmp(item, "width=", 6) || !strncasecmp(item, "height=", 7)) continue;
+		if (*out) strcat(out, ",");
+		if (!strncasecmp(item, "driver=", 7)) {
+			// keep model and depth (e.g. ST7789 or ST7789:18), drop offsets
+			char *p = item + 7;
+			strcat(out, "driver=");
+			while (*p) {
+				char *colon = strchr(p, ':');
+				size_t len = colon ? colon - p : strlen(p);
+				if (p != item + 7 && (!strncasecmp(p, "x=", 2) || !strncasecmp(p, "y=", 2))) { p += len + (colon ? 1 : 0); continue; }
+				if (p != item + 7) strcat(out, ":");
+				strncat(out, p, len);
+				p += len + (colon ? 1 : 0);
+			}
+			if (x) sprintf(out + strlen(out), ":x=%d", x);
+			if (y) sprintf(out + strlen(out), ":y=%d", y);
+		} else strcat(out, item);
+	}
+	sprintf(out + strlen(out), ",width=%d,height=%d", width, height);
+	free(copy);
+	return out;
+}
+
+bool display_calibration_pending(void) {
+	char *calib = config_alloc_get_default(NVS_TYPE_STR, "display_calib", "", 0);
+	bool pending = calib && *calib;
+	free(calib);
+	return pending;
+}
+
+void display_calibration_request(void) {
+	char *config = config_alloc_get_str("display_config", CONFIG_DISPLAY_CONFIG, NULL);
+	if (!config || !strcasestr(config, "ST7789") || !strcasestr(config, "rotate")) {
+		ESP_LOGW(TAG, "calibration only supported for a rotated ST7789 (320x240)");
+		free(config);
+		return;
+	}
+	// remember the current config, then use the whole panel
+	if (!display_calibration_pending()) config_set_value(NVS_TYPE_STR, "display_calib", config);
+	char *full = display_config_with_area(config, 320, 240, 0, 0);
+	config_set_value(NVS_TYPE_STR, "display_config", full);
+	ESP_LOGI(TAG, "screen calibration: restarting with %s", full);
+	free(config);
+	free(full);
+	wait_for_commit();
+	esp_restart();
 }

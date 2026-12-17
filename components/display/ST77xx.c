@@ -103,7 +103,7 @@ static void Update16( struct GDS_Device* Device ) {
 	}	
 #else
 	// always update by full lines
-	SetColumnAddress( Device, Private->Offset.Width, Device->Width - 1);
+	SetColumnAddress( Device, Private->Offset.Width, Private->Offset.Width + Device->Width - 1);
 	
 	for (int r = 0; r < Device->Height; r += min(Private->PageSize, Device->Height - r)) {
 		int Height = min(Private->PageSize, Device->Height - r);
@@ -170,7 +170,7 @@ static void Update24( struct GDS_Device* Device ) {
 	}	
 #else
 	// always update by full lines
-	SetColumnAddress( Device, Private->Offset.Width, Device->Width - 1);
+	SetColumnAddress( Device, Private->Offset.Width, Private->Offset.Width + Device->Width - 1);
 	
 	for (int r = 0; r < Device->Height; r += min(Private->PageSize, Device->Height - r)) {
 		int Height = min(Private->PageSize, Device->Height - r);
@@ -258,7 +258,21 @@ static bool Init( struct GDS_Device* Device ) {
 	Device->WriteCommand( Device, 0x3A );
 	if (Private->Model == ST7789) WriteByte( Device, Device->Depth == 24 ? 0x066 : 0x55 );
 	else WriteByte( Device, Device->Depth == 24 ? 0x06 : 0x05 );
-	
+
+	// clear the whole panel RAM (240x320, still unrotated here) so that columns/rows outside
+	// the offset framebuffer are black instead of showing random data
+	if (Private->Model == ST7789) {
+		size_t chunk = 2048, total = 240 * 320 * ((Device->Depth + 8 - 1) / 8);
+		uint8_t *zero = heap_caps_calloc(1, chunk, MALLOC_CAP_INTERNAL | MALLOC_CAP_DMA);
+		if (zero) {
+			SetColumnAddress( Device, 0, 240 - 1 );
+			SetRowAddress( Device, 0, 320 - 1 );
+			Device->WriteCommand( Device, ENABLE_WRITE );
+			for (size_t done = 0; done < total; done += chunk) Device->WriteData( Device, zero, min(chunk, total - done) );
+			free(zero);
+		}
+	}
+
 	// gone with the wind
 	Device->DisplayOn( Device );
 	Device->Update( Device );

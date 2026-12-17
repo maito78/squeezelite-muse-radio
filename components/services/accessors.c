@@ -593,6 +593,18 @@ const gpio_exp_config_t* config_gpio_exp_get(int index) {
 	PARSE_PARAM(item, "base", '=', config.base);
 	PARSE_PARAM(item, "count", '=', config.count);
 	PARSE_PARAM_STR(item, "model", '=', config.model, 31);
+	PARSE_PARAM(item, "tolerance", '=', config.adc.tolerance);
+	PARSE_PARAM(item, "poll", '=', config.adc.poll);
+
+	// resistor ladder levels, as levels=<raw0>:<raw1>:...
+	if ((p = strcasestr(item, "levels")) != NULL && (p = strchr(p, '=')) != NULL) {
+		int n, level;
+		for (p++; config.adc.count < sizeof(config.adc.levels)/sizeof(*config.adc.levels) && sscanf(p, "%d%n", &level, &n) == 1; p += n) {
+			config.adc.levels[config.adc.count++] = level;
+			if (p[n] != ':') break;
+			n++;
+		}
+	}
 
 	if ((p = strcasestr(item, "port")) != NULL) {
 		char port[8] = "";

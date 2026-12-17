@@ -11,6 +11,7 @@
 #include <string.h>
 #include <ctype.h>
 #include "esp_log.h"
+#include "display.h"
 #include "esp_console.h"
 #include "esp_system.h"
 #include "esp_spi_flash.h"
@@ -64,6 +65,7 @@ static void register_heap();
 static void register_dump_heap();
 static void register_abort();
 static void register_version();
+static void register_display_calibrate();
 static void register_restart();
 #if CONFIG_WITH_CONFIG_UI
 static void register_deep_sleep();
@@ -93,6 +95,7 @@ void register_system()
     register_dump_heap();
     register_abort();
     register_version();
+    register_display_calibrate();
     register_restart();
     register_factory_boot();
     register_restart_ota();
@@ -132,6 +135,25 @@ static int get_version(int argc, char **argv)
 		info.features & CHIP_FEATURE_EMB_FLASH ? "/Embedded-Flash:" : "/External-Flash:",
 		spi_flash_get_chip_size() / (1024 * 1024), " MB", info.revision);
     return 0;
+}
+
+static int display_calibrate(int argc, char **argv)
+{
+    display_calibration_request();
+    printf("Screen calibration needs a rotated ST7789 display\n");
+    return 1;
+}
+
+static void register_display_calibrate()
+{
+    const esp_console_cmd_t cmd = {
+        .command = "display_calibrate",
+        .help = "Restart into the screen calibration menu (lower knob: turn, click, hold to cancel)",
+        .hint = NULL,
+        .func = &display_calibrate,
+    };
+    cmd_to_json(&cmd);
+    ESP_ERROR_CHECK( esp_console_cmd_register(&cmd) );
 }
 
 static void register_version()

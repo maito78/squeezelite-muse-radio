@@ -30,13 +30,14 @@
 static const char *TAG = "battery";
 
 static struct {
-	int channel;
+	int channel, unit;
 	float sum, avg, scale;
 	int count;
 	int cells, attenuation;
 	TimerHandle_t timer;
 } battery = { 
 	.channel = -1,
+	.unit = 1,
 	.cells = 2,
 };	
 
@@ -61,8 +62,21 @@ uint8_t battery_level_svc(void) {
 /****************************************************************************************
  * 
  */
+static int battery_read_raw(void) {
+	int raw = -1;
+	if (battery.unit == 2) {
+		// ADC2 is shared with WiFi and may be busy: caller skips the sample then
+		if (adc2_get_raw(battery.channel, ADC_WIDTH_BIT_12, &raw) != ESP_OK) raw = -1;
+	} else {
+		raw = adc1_get_raw(battery.channel);
+	}
+	return raw;
+}
+
 static void battery_callback(TimerHandle_t xTimer) {
-	battery.sum += adc1_get_raw(battery.channel) * battery.scale / 4095.0;
+	int raw = battery_read_raw();
+	if (raw < 0) return;
+	battery.sum += raw * battery.scale / 4095.0;
 	if (++battery.count == 30) {
 		battery.avg = battery.sum / battery.count;
 		battery.sum = battery.count = 0;
@@ -88,18 +102,24 @@ void battery_svc_init(void) {
 		PARSE_PARAM_FLOAT(nvs_item, "scale", '=', battery.scale);
 		PARSE_PARAM(nvs_item, "atten", '=', battery.attenuation);
 		PARSE_PARAM(nvs_item, "cells", '=', battery.cells);
+		PARSE_PARAM(nvs_item, "unit", '=', battery.unit);
 		free(nvs_item);
 	}	
 
 	if (battery.channel != -1) {
-		adc1_config_width(ADC_WIDTH_BIT_12);
-		adc1_config_channel_atten(battery.channel, battery.attenuation);
+		if (battery.unit == 2) {
+			adc2_config_channel_atten(battery.channel, battery.attenuation);
+		} else {
+			adc1_config_width(ADC_WIDTH_BIT_12);
+			adc1_config_channel_atten(battery.channel, battery.attenuation);
+		}	
 
-		battery.avg = adc1_get_raw(battery.channel) * battery.scale / 4095.0;    
+		int raw = battery_read_raw();
+		battery.avg = raw > 0 ? raw * battery.scale / 4095.0 : 0;    
 		battery.timer = xTimerCreate("battery", BATTERY_TIMER / portTICK_RATE_MS, pdTRUE, NULL, battery_callback);
 		xTimerStart(battery.timer, portMAX_DELAY);
 		
-		ESP_LOGI(TAG, "Battery measure channel: %u, scale %f, atten %d, cells %u, avg %.2fV", battery.channel, battery.scale, battery.attenuation, battery.cells, battery.avg);		
+		ESP_LOGI(TAG, "Battery measure unit %d channel: %u, scale %f, atten %d, cells %u, avg %.2fV", battery.unit, battery.channel, battery.scale, battery.attenuation, battery.cells, battery.avg);		
 	} else {
 		ESP_LOGI(TAG, "No battery");
 	}	

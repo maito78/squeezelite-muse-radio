@@ -158,6 +158,16 @@ LMS_CALLBACK(knob_left, KNOB_LEFT, knob_left)
 LMS_CALLBACK(knob_right, KNOB_RIGHT, knob_right)
 LMS_CALLBACK(knob_push, KNOB_PUSH, knob_push)
 
+// no BUTN codes for these: always use the CLI, with the names of LMS's IR/Default.map
+#define LMS_CLI_BUTTON(N,E)					\
+static void lms_##N (bool pressed) {    	\
+	if (pressed) cli_send_cmd("button " #E);	\
+}
+LMS_CLI_BUTTON(home, home)
+LMS_CLI_BUTTON(now_playing, now_playing)
+LMS_CLI_BUTTON(favorites, favorites.single)
+LMS_CLI_BUTTON(favorites_add, favorites.hold)
+
 const actrls_t LMS_controls = {
 	lms_power,
 	lms_volup, lms_voldown,	// volume up, volume down
@@ -169,6 +179,8 @@ const actrls_t LMS_controls = {
 	lms_left, lms_right, 
 	lms_pre0, lms_pre1, lms_pre2, lms_pre3, lms_pre4, lms_pre5, lms_pre6, lms_pre7, lms_pre8, lms_pre9, 
 	lms_knob_left, lms_knob_right, lms_knob_push,
+	[BCTRLS_HOME] = lms_home, [BCTRLS_NOW_PLAYING] = lms_now_playing,
+	[BCTRLS_FAVORITES] = lms_favorites, [BCTRLS_FAVORITES_ADD] = lms_favorites_add,
 };
 
 /****************************************************************************************

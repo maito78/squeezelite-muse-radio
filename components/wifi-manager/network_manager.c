@@ -5,6 +5,7 @@ Copyright (c) 2017-2021 Sebastien L
 #ifdef NETWORK_MANAGER_LOG_LEVEL
 #define LOG_LOCAL_LEVEL NETWORK_MANAGER_LOG_LEVEL
 #endif
+#include "display.h"
 #include "network_manager.h"
 #include <stdbool.h>
 #include <stdio.h>
@@ -709,6 +710,9 @@ void network_ip_event_handler(void* arg, esp_event_base_t event_base, int32_t ev
                      IP2STR(&ip_info->gw),
                      IP2STR(&ip_info->netmask),
                      s->ip_changed ? "Address was changed" : "Address unchanged");
+            displayer_status(DISPLAYER_STATUS_OK, event_id == IP_EVENT_ETH_GOT_IP ? "Ethernet connected" : "Wi-Fi connected",
+                             "IP address: " IPSTR "\nSettings: http://" IPSTR "\n\nLooking for a music server (LMS)...\nAirPlay and Spotify are ready.",
+                             IP2STR(&ip_info->ip), IP2STR(&ip_info->ip));
             network_async(event_id == IP_EVENT_ETH_GOT_IP ? EN_ETH_GOT_IP : EN_GOT_IP);
             break;
         case IP_EVENT_STA_LOST_IP:

@@ -64,6 +64,7 @@ static const char * actrls_action_s[ ] = { EP(ACTRLS_POWER),EP(ACTRLS_VOLUP),EP(
 									EP(BCTRLS_UP),EP(BCTRLS_DOWN),EP(BCTRLS_LEFT),EP(BCTRLS_RIGHT), 
 									EP(BCTRLS_PS0),EP(BCTRLS_PS1),EP(BCTRLS_PS2),EP(BCTRLS_PS3),EP(BCTRLS_PS4),EP(BCTRLS_PS5),EP(BCTRLS_PS6),EP(BCTRLS_PS7),EP(BCTRLS_PS8),EP(BCTRLS_PS9),
 									EP(KNOB_LEFT),EP(KNOB_RIGHT),EP(KNOB_PUSH), EP(ACTRLS_SLEEP),
+									EP(BCTRLS_HOME),EP(BCTRLS_NOW_PLAYING),EP(BCTRLS_FAVORITES),EP(BCTRLS_FAVORITES_ADD),
 									""} ;
 									
 static const char * TAG = "audio controls";
@@ -77,6 +78,7 @@ static actrls_ir_handler_t *default_ir_handler, *current_ir_handler;
 static EXT_RAM_ATTR struct {
 	bool long_state;
 	bool volume_lock;
+	bool menu;			// iPod-style: turn = up/down in lists, click = select, hold = play
 	TimerHandle_t timer;
 	bool click_pending;
 	int left_count;
@@ -149,6 +151,10 @@ esp_err_t actrls_init(const char *profile_name) {
 			rotary.timer = xTimerCreate("knobTimer", double_press / portTICK_RATE_MS, pdFALSE, NULL, rotary_timer);
 			longpress = 500;
 			ESP_LOGI(TAG, "single knob navigation %d", double_press);
+		} else if (strcasestr(config, "menu")) {
+			rotary.menu = true;
+			longpress = 800;
+			ESP_LOGI(TAG, "menu navigation knob");
 		} else {
 			if ((p = strcasestr(config, "volume")) != NULL) rotary.volume_lock = true;
 			if ((p = strcasestr(config, "longpress")) != NULL) longpress = 1000;
@@ -258,6 +264,15 @@ static void control_rotary_handler(void *client, rotary_event_e event, bool long
 		if (event == ROTARY_LEFT) (*current_controls[KNOB_LEFT])(true);
 		else if (event == ROTARY_RIGHT) (*current_controls[KNOB_RIGHT])(true);
 		else (*current_controls[KNOB_PUSH])(event == ROTARY_PRESSED);
+		return;
+	}
+	
+	// iPod-style list navigation using the arrow buttons of LMS menus
+	if (rotary.menu) {
+		if (event == ROTARY_LEFT) action = BCTRLS_UP;
+		else if (event == ROTARY_RIGHT) action = BCTRLS_DOWN;
+		else if (event == ROTARY_PRESSED) action = long_press ? ACTRLS_PLAY : BCTRLS_RIGHT;
+		if (action != ACTRLS_NONE) (*current_controls[action])(pressed);
 		return;
 	}
 	
@@ -620,8 +635,17 @@ actrls_handler get_ctrl_handler(actrls_action_e action) {
 /****************************************************************************************
  *
  */
+static void actrls_noop(bool pressed) { }
+
+/* sinks (AirPlay, Bluetooth, Spotify) list their handlers by position and do not know every
+   action: an empty slot must do nothing rather than crash when that button is pressed */
+static void actrls_fill(actrls_t controls) {
+	for (int i = 0; i < sizeof(actrls_t) / sizeof(actrls_handler); i++) if (!controls[i]) controls[i] = actrls_noop;
+}
+
 void actrls_set_default(const actrls_t controls, bool raw_controls, actrls_hook_t *hook, actrls_ir_handler_t *ir_handler) {
 	memcpy(default_controls, controls, sizeof(actrls_t));
+	actrls_fill(default_controls);
 	memcpy(current_controls, default_controls, sizeof(actrls_t));
 	default_hook = current_hook = hook;
 	default_raw_controls = current_raw_controls = raw_controls;
@@ -633,6 +657,7 @@ void actrls_set_default(const actrls_t controls, bool raw_controls, actrls_hook_
  */
 void actrls_set(const actrls_t controls, bool raw_controls, actrls_hook_t *hook, actrls_ir_handler_t *ir_handler) {
 	memcpy(current_controls, controls, sizeof(actrls_t));
+	actrls_fill(current_controls);
 	current_hook = hook;
 	current_raw_controls = raw_controls;
 	current_ir_handler = ir_handler;

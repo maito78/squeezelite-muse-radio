@@ -18,3 +18,7 @@ components/wifi-manager/UML-State-Machine-in-C
 envfile.txt
 artifacts
 web-installer
+build-s3/
+sdkconfig.museradio
+sdkconfig.museradio.defaults
+sdkconfig.old
