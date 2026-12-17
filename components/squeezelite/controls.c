@@ -9,6 +9,7 @@
 #include "squeezelite.h"
 #include "platform_config.h"
 #include "audio_controls.h"
+#include "browser.h"
 
 static log_level loglevel = lINFO;
 
@@ -128,7 +129,6 @@ static void lms_##N (bool pressed) {    	\
 }
 
 LMS_CALLBACK(power, POWER_FRONT, power)
-LMS_CALLBACK(play, PLAY, play.single)
 
 LMS_CALLBACK(volup, VOLUP_FRONT, volup)
 LMS_CALLBACK(voldown, VOLDOWN_FRONT, voldown)
@@ -138,10 +138,22 @@ LMS_CALLBACK(fwd, FWD, fwd.repeat)
 LMS_CALLBACK(prev, REW, rew)
 LMS_CALLBACK(next, FWD, fwd)
 
-LMS_CALLBACK(up, ARROW_UP, arrow_up)
-LMS_CALLBACK(down, ARROW_DOWN, arrow_down)
-LMS_CALLBACK(left, ARROW_LEFT, arrow_left)
-LMS_CALLBACK(right, ARROW_RIGHT, arrow_right)
+// the radio's own browser takes the knob and the back key while it is open
+#define LMS_BROWSED(N,B,E,EV)				\
+static void lms_##N (bool pressed) {    	\
+	if (browser_event(EV, pressed)) return;	\
+	if (raw_mode) {							\
+		sendBUTN( BUTN_##B , pressed );		\
+	} else {								\
+		cli_send_cmd("button" " " #E); 		\
+	}                                       \
+}
+
+LMS_BROWSED(up, ARROW_UP, arrow_up, BROWSER_UP)
+LMS_BROWSED(down, ARROW_DOWN, arrow_down, BROWSER_DOWN)
+LMS_BROWSED(left, ARROW_LEFT, arrow_left, BROWSER_BACK)
+LMS_BROWSED(right, ARROW_RIGHT, arrow_right, BROWSER_SELECT)
+LMS_BROWSED(play, PLAY, play.single, BROWSER_PLAY)
 
 LMS_CALLBACK(pre0, PRESET_0, preset_0.single)
 LMS_CALLBACK(pre1, PRESET_1, preset_1.single)
@@ -163,10 +175,27 @@ LMS_CALLBACK(knob_push, KNOB_PUSH, knob_push)
 static void lms_##N (bool pressed) {    	\
 	if (pressed) cli_send_cmd("button " #E);	\
 }
-LMS_CLI_BUTTON(home, home)
-LMS_CLI_BUTTON(now_playing, now_playing)
-LMS_CLI_BUTTON(favorites, favorites.single)
-LMS_CLI_BUTTON(favorites_add, favorites.hold)
+// Home and Now Playing close the radio's browser and go on to LMS
+static void lms_home(bool pressed) {
+	if (pressed && browser_active()) browser_event(BROWSER_CLOSE, true);
+	if (pressed) cli_send_cmd("button home");
+}
+
+static void lms_now_playing(bool pressed) {
+	if (pressed && browser_active()) browser_event(BROWSER_CLOSE, true);
+	if (pressed) cli_send_cmd("button now_playing");
+}
+
+// Favorites opens the radio's own list, LMS's one-item menu is only the fallback without a screen
+static void lms_favorites(bool pressed) {
+	if (browser_event(BROWSER_FAVORITES, pressed)) return;
+	if (pressed) cli_send_cmd("button favorites.single");
+}
+
+static void lms_favorites_add(bool pressed) {
+	if (browser_active()) return;
+	if (pressed) cli_send_cmd("button favorites.hold");
+}
 
 const actrls_t LMS_controls = {
 	lms_power,
@@ -223,6 +252,17 @@ static void cli_send_cmd(char *cmd) {
 	
 	// need to empty the RX buffer otherwise we'll lock the TCP/IP stack
 	len = recv(cli_sock, packet, 96, MSG_DONTWAIT);
+}
+
+/****************************************************************************************
+ * Server and player id for the browser's JSON requests
+ */
+bool lms_server_info(uint32_t *ip, uint16_t *hport, uint8_t player[6]) {
+	if (!server_ip || !server_hport) return false;
+	*ip = server_ip;
+	*hport = server_hport;
+	memcpy(player, mac, 6);
+	return true;
 }
 
 /****************************************************************************************

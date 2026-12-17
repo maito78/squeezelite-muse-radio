@@ -133,6 +133,9 @@ static struct {
 	TaskHandle_t task;
 	int wake;
 	bool owned;	
+	bool paused;			// the radio's own browser has the screen
+	uint8_t *last;			// last LMS frame, redrawn when the browser closes
+	int last_width;
 	struct {
 		SemaphoreHandle_t mutex;		
 		int width, height;
@@ -186,6 +189,7 @@ static struct {
 	u32_t size;
 	u16_t x, y;
 	bool enable, full;
+	bool ready;		// data holds a complete JPEG, kept to redraw after the browser
 } artwork;
 
 #define MAX_BARS	48
@@ -248,6 +252,8 @@ static bool (*display_bus_chain)(void *from, enum display_bus_cmd_e cmd);
 static void server(in_addr_t ip, u16_t hport, u16_t cport);
 static void sendSETD(u16_t width, u16_t height, u16_t led_config);
 static void sendANIC(u8_t code);
+#define LMS_OWNS (displayer.owned && !displayer.paused)
+
 static bool handler(u8_t *data, int len);
 static bool display_bus_handler(void *from, enum display_bus_cmd_e cmd);
 static void vfdc_handler( u8_t *_data, int bytes_read);
@@ -351,6 +357,7 @@ bool sb_displayer_init(void) {
 		scroller.scroll.frame = malloc(scroller.scroll.max);
 		scroller.back.frame = malloc(displayer.width * displayer.height / 8);
 		scroller.frame = malloc(displayer.width * displayer.height / 8);
+		displayer.last = calloc(1, displayer.width * displayer.height / 8);
 		
 		// chain handlers
 		display_bus_chain = display_bus;
@@ -462,7 +469,7 @@ static void server(in_addr_t ip, u16_t hport, u16_t cport) {
 	sprintf(msg, "%s:%hu", inet_ntoa(ip), hport);
 	// the music server now drives the screen
 	displayer_status_release();
-	if (display && displayer.owned) GDS_TextPos(display, GDS_FONT_LINE_1, GDS_TEXT_CENTERED, GDS_TEXT_CLEAR | GDS_TEXT_UPDATE, msg);
+	if (display && LMS_OWNS) GDS_TextPos(display, GDS_FONT_LINE_1, GDS_TEXT_CENTERED, GDS_TEXT_CLEAR | GDS_TEXT_UPDATE, msg);
 	displayer.dirty = true;
 	
 	xSemaphoreGive(displayer.mutex);
@@ -707,8 +714,16 @@ static void grfe_handler( u8_t *data, int len) {
 		return;
 	}	
 	
+	// keep it for when the browser gives the screen back
+	if (displayer.last) {
+		int size = len - sizeof(struct grfe_packet), max = displayer.width * displayer.height / 8;
+		if (size > max) size = max;
+		memcpy(displayer.last, data + sizeof(struct grfe_packet), size);
+		displayer.last_width = (size * 8) / displayer.height;
+	}
+
 	// are we in control
-	if (displayer.owned) {
+	if (LMS_OWNS) {
 		// draw new frame, it might be less than full screen (small visu)
 		int width = ((len - sizeof(struct grfe_packet)) * 8) / displayer.height;
 
@@ -845,7 +860,7 @@ static void grfg_handler(u8_t *data, int len) {
 	for (int i = 0; i < scroller.width * displayer.height / 8; i++) scroller.frame[i] |= scroller.scroll.frame[scroller.scrolled * displayer.height / 8 + i];
 	
 	// can only write if we really own display
-	if (displayer.owned) {
+	if (LMS_OWNS) {
 		GDS_DrawBitmapCBR(display, scroller.frame, scroller.back.width, displayer.height, GDS_COLOR_WHITE);
 		GDS_Update(display);
 	}	
@@ -883,7 +898,10 @@ static void grfa_handler(u8_t *data, int len) {
 			// this is just to specify artwork coordinates
 			artwork.x = htons(pkt->x);
 			artwork.y = htons(pkt->y);		
-		} else if (artwork.size) GDS_ClearWindow(display, artwork.x, artwork.y, -1, -1, GDS_COLOR_BLACK);
+		} else {
+			if (artwork.size && LMS_OWNS) GDS_ClearWindow(display, artwork.x, artwork.y, -1, -1, GDS_COLOR_BLACK);
+			artwork.ready = false;
+		}
 		
 		artwork.full = artwork.enable && artwork.x == 0 && artwork.y == 0;
 		LOG_DEBUG("gfra en:%u x:%hu, y:%hu", artwork.enable, artwork.x, artwork.y);
@@ -896,9 +914,10 @@ static void grfa_handler(u8_t *data, int len) {
 	if (!offset) {	
 		// same trick to clean current/previous window
 		if (artwork.size) {
-			GDS_ClearWindow(display, artwork.x, artwork.y, -1, -1, GDS_COLOR_BLACK);
+			if (LMS_OWNS) GDS_ClearWindow(display, artwork.x, artwork.y, -1, -1, GDS_COLOR_BLACK);
 			artwork.size = 0;
 		}
+		artwork.ready = false;
 		
 		// now use new parameters
 		artwork.x = htons(pkt->x);
@@ -912,12 +931,14 @@ static void grfa_handler(u8_t *data, int len) {
 	memcpy(artwork.data + offset, data + sizeof(struct grfa_packet), size);
 	artwork.size += size;
 	if (artwork.size == length) {
-		GDS_ClearWindow(display, artwork.x, artwork.y, -1, -1, GDS_COLOR_BLACK);
 		xSemaphoreTake(displayer.mutex, portMAX_DELAY);			
-		GDS_DrawJPEG(display, artwork.data, artwork.x, artwork.y, artwork.y < displayer.height ? (GDS_IMAGE_RIGHT | GDS_IMAGE_TOP) : GDS_IMAGE_CENTER);
+		// keep the JPEG: the browser may have the screen now, or take it later
+		artwork.ready = true;
+		if (LMS_OWNS) {
+			GDS_ClearWindow(display, artwork.x, artwork.y, -1, -1, GDS_COLOR_BLACK);
+			GDS_DrawJPEG(display, artwork.data, artwork.x, artwork.y, artwork.y < displayer.height ? (GDS_IMAGE_RIGHT | GDS_IMAGE_TOP) : GDS_IMAGE_CENTER);
+		}	
 		xSemaphoreGive(displayer.mutex);		
-		free(artwork.data);
-		artwork.data = NULL;
 	} 
 		
 	LOG_DEBUG("gfra l:%u x:%hu, y:%hu, o:%u s:%u", length, artwork.x, artwork.y, offset, size);
@@ -1176,7 +1197,7 @@ static void visu_handler( u8_t *data, int len) {
 	visu.mode = pkt->which;
 	
 	// little trick to clean the taller screens when switching visu 
-	if (visu.row >= displayer.height) GDS_ClearExt(display, false, true, visu.col, visu.row, visu.col + visu.width - 1, visu.row + visu.height - 1);
+	if (visu.row >= displayer.height && LMS_OWNS) GDS_ClearExt(display, false, true, visu.col, visu.row, visu.col + visu.width - 1, visu.row + visu.height - 1);
 
 	if (visu.mode) {
 		// these will be overidden if necessary
@@ -1265,7 +1286,7 @@ static void visu_handler( u8_t *data, int len) {
 		// reset bars maximum
 		for (int i = visu.n; --i >= 0;) visu.bars[i].max = 0;
 				
-		GDS_ClearExt(display, false, true, visu.col, visu.row, visu.col + visu.width - 1, visu.row + visu.height - 1);
+		if (LMS_OWNS) GDS_ClearExt(display, false, true, visu.col, visu.row, visu.col + visu.width - 1, visu.row + visu.height - 1);
 		
 		LOG_INFO("Visualizer with %u bars of width %d:%d:%d:%d (%w:%u,h:%u,c:%u,r:%u,s:%.02f)", visu.n, visu.bar_border, visu.bar_width, visu.bar_gap, visu.border, visu.width, visu.height, visu.col, visu.row, visu.spectrum_scale);
 	} else {
@@ -1369,7 +1390,7 @@ static void displayer_task(void *args) {
 				memcpy(scroller.frame, scroller.back.frame, scroller.back.width * displayer.height / 8);
 				for (int i = 0; i < scroller.width * displayer.height / 8; i++) scroller.frame[i] |= scroller.scroll.frame[scroller.scrolled * displayer.height / 8 + i];
 				scroller.scrolled += scroller.by;
-				if (displayer.owned) GDS_DrawBitmapCBR(display, scroller.frame, scroller.width, displayer.height, GDS_COLOR_WHITE);	
+				if (LMS_OWNS) GDS_DrawBitmapCBR(display, scroller.frame, scroller.width, displayer.height, GDS_COLOR_WHITE);	
 				
 				// short sleep & don't need background update
 				scroller.wake = scroller.speed;
@@ -1392,13 +1413,13 @@ static void displayer_task(void *args) {
 		}
 
 		// update visu if active
-		if ((visu.mode || led_visu.mode) && displayer.wake <= 0 && displayer.owned) {
+		if ((visu.mode || led_visu.mode) && displayer.wake <= 0 && LMS_OWNS) {
 			displayer_update();
 			displayer.wake = 100;
 		}
 		
 		// need to make sure we own display
-		if (display && displayer.owned) GDS_Update(display);
+		if (display && LMS_OWNS) GDS_Update(display);
 		else if (!led_display) displayer.wake = LONG_WAKE;
 	
 		// release semaphore and sleep what's needed
@@ -1410,3 +1431,22 @@ static void displayer_task(void *args) {
 		displayer.wake -= sleep;
 	}	
 }	
+
+/****************************************************************************************
+ * The radio's own browser takes the screen (pause) and gives it back
+ */
+void displayer_lms_pause(bool pause) {
+	if (!display || !displayer.mutex) return;
+	xSemaphoreTake(displayer.mutex, portMAX_DELAY);
+	displayer.paused = pause;
+	if (!pause && displayer.owned) {
+		GDS_Clear(display, GDS_COLOR_BLACK);
+		if (displayer.last && displayer.last_width) GDS_DrawBitmapCBR(display, displayer.last, displayer.last_width, displayer.height, GDS_COLOR_WHITE);
+		if (artwork.enable && artwork.ready && artwork.data) {
+			GDS_DrawJPEG(display, artwork.data, artwork.x, artwork.y, artwork.y < displayer.height ? (GDS_IMAGE_RIGHT | GDS_IMAGE_TOP) : GDS_IMAGE_CENTER);
+		}	
+		GDS_Update(display);
+		displayer.dirty = true;
+	}
+	xSemaphoreGive(displayer.mutex);
+}

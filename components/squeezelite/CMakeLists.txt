@@ -7,6 +7,8 @@ idf_component_register( SRC_DIRS . external ac101 tas57xx wm8978
 						INCLUDE_DIRS .  ac101 
 						PRIV_REQUIRES 	
 									codecs
+									json
+									esp_http_client
 									newlib 
 									esp_common 
 									esp-dsp

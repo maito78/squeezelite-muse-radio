@@ -20,7 +20,9 @@ Default controls (all editable in the web UI, *Hardware* tab):
 - ✓: back; hold = power
 - Button 1: Home (My Music, Radio, Favorites…)
 - Button 2: Now Playing
-- Button 3: Favorites; hold = add the current item to Favorites
+- Button 3: Favorites list drawn by the radio itself (color, several lines; `components/squeezelite/browser.c`,
+  LMS JSON-RPC `favorites items`). Knob turn = move, click = open/play, hold = play, ✓ = back/close,
+  closes by itself after 30 s. Hold button 3 = add the current item to Favorites
 
 Screen calibration: hold button 1 while the radio starts (or console `display_calibrate`). For each edge,
 turn the lower knob until the yellow line is just visible and click; a test screen with border, center cross
