@@ -34,6 +34,8 @@ struct PrivateSpace {
 	} Offset;
 	uint8_t MADCtl, PageSize;
 	uint8_t Model;
+	int RowShift;		// framebuffer row r is shown on panel row (r + RowShift) % Height
+	bool Full;			// next update resends everything (after a shift change)
 };
 
 // Functions are not declared to minimize # of lines
@@ -60,11 +62,14 @@ static void Update16( struct GDS_Device* Device ) {
 #ifdef SHADOW_BUFFER
 	uint32_t *optr = (uint32_t*) Private->Shadowbuffer, *iptr = (uint32_t*) Device->Framebuffer;
 	int FirstCol = Device->Width / 2, LastCol = 0, FirstRow = -1, LastRow = 0;  
+	int Shift = Private->RowShift % Device->Height, Wrap = Device->Height - Shift - 1;
+	bool Full = Private->Full;
+	Private->Full = false;
 	
 	for (int r = 0; r < Device->Height; r++) {
 		// look for change and update shadow (cheap optimization = width is always a multiple of 2)
 		for (int c = 0; c < Device->Width / 2; c++, iptr++, optr++) {
-			if (*optr != *iptr) {
+			if (Full || *optr != *iptr) {
 				*optr = *iptr;
 				if (c < FirstCol) FirstCol = c;	
 				if (c > LastCol) LastCol = c;
@@ -74,11 +79,13 @@ static void Update16( struct GDS_Device* Device ) {
 		}
 
 		// wait for a large enough window - careful that window size might increase by more than a line at once !
-		if (FirstRow < 0 || ((LastCol - FirstCol + 1) * (r - FirstRow + 1) * 4 < PAGE_BLOCK && r != Device->Height - 1)) continue;
+		// a window must not cross the row that wraps to the top of the panel
+		if (FirstRow < 0 || ((LastCol - FirstCol + 1) * (r - FirstRow + 1) * 4 < PAGE_BLOCK && r != Device->Height - 1 && r != Wrap)) continue;
 		
 		FirstCol *= 2;
 		LastCol = LastCol * 2 + 1;
-		SetRowAddress( Device, FirstRow + Private->Offset.Height, LastRow + Private->Offset.Height);
+		int PanelRow = (FirstRow + Shift) % Device->Height;
+		SetRowAddress( Device, PanelRow + Private->Offset.Height, PanelRow + (LastRow - FirstRow) + Private->Offset.Height);
 		SetColumnAddress( Device, FirstCol + Private->Offset.Width, LastCol + Private->Offset.Width );
 		Device->WriteCommand( Device, ENABLE_WRITE );
 			
@@ -225,6 +232,15 @@ static void SetContrast( struct GDS_Device* Device, uint8_t Contrast ) {
 	Device->SetContrast = SetContrast;
 }
 
+#ifdef SHADOW_BUFFER
+static void SetRowShift( struct GDS_Device* Device, int Shift ) {
+	struct PrivateSpace *Private = (struct PrivateSpace*) Device->Private;
+	if (Private->RowShift == Shift) return;
+	Private->RowShift = Shift;
+	Private->Full = true;
+}
+#endif
+
 static bool Init( struct GDS_Device* Device ) {
 	struct PrivateSpace *Private = (struct PrivateSpace*) Device->Private;
 	int Depth = (Device->Depth + 8 - 1) / 8;
@@ -283,6 +299,9 @@ static bool Init( struct GDS_Device* Device ) {
 static const struct GDS_Device ST77xx = {
 	.DisplayOn = DisplayOn, .DisplayOff = DisplayOff,
 	.SetLayout = SetLayout,
+#ifdef SHADOW_BUFFER
+	.SetRowShift = SetRowShift,
+#endif
 	.Update = Update16, .Init = Init,
 	.Mode = GDS_RGB565, .Depth = 16,
 };		
@@ -310,6 +329,7 @@ struct GDS_Device* ST77xx_Detect(char *Driver, struct GDS_Device* Device) {
 		Device->Mode = GDS_RGB666;
 		Device->Depth = 24;
 		Device->Update = Update24;
+		Device->SetRowShift = NULL;
 	} 	
 	
 	if (Model == ST7789) Device->SetContrast = SetContrast;

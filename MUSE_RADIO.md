@@ -10,7 +10,8 @@ Branch `muse-radio-plain-squeezebox` of RaspiAudio's squeezelite-esp32 fork (`ma
 | Buttons 1, 2, 3, ✓ | not supported (resistor ladder on one ADC pin) | `adckeys` GPIO expander: keys become GPIO 100–103 |
 | Lower knob | not configured (both settings pointed at the top knob) | `rotary_config` A=6,B=7,SW=45: menu browsing, click = select |
 | Screen | 320 px wide, frame hides the edges | 316x232, shifted 5 rows and 1 column (`ST7789:x=5:y=1`), red/blue swapped (`cswap`) |
-| Battery | not supported (gauge is on ADC2) | `bat_config` reads ADC2 (`unit=2`) |
+| Battery | not supported (gauge is on ADC2) | `bat_config` reads ADC2 (`unit=2`); shown in the status bar (`icon=0` hides it) |
+| Status bar | – | top 14 px drawn by the radio (Wi-Fi arcs, battery gauge, red below 15%); LMS is told the screen is 316×218 and the driver shifts its picture down (`GDS_SetRowShift`) |
 | Logs | UART only | also on the USB-C port |
 
 Default controls (all editable in the web UI, *Hardware* tab):
@@ -58,4 +59,6 @@ In LMS, install the *SqueezeESP32* plugin so the screen shows artwork / VU / spe
   the accepted distance. With debug logging the idle reading is printed at boot ("adckeys on ADC1…").
 - **Battery**: `bat_config` `scale=` maps a raw reading of 4095 to volts. 6.14 comes from RaspiAudio's radio
   firmware (raw 2000 = empty cell, 3.0 V); compare with a multimeter and adjust.
+  The status bar icon uses a Li-ion curve per cell (3.4 V = 0 %, 3.7 V = 25 %, 3.9 V = 63 %, 4.2 V = 100 %):
+  white, without colors. `icon=0` in `bat_config` turns it off.
 - **Knob direction**: swap A and B in `rotary_config` / `volume_rotary`.

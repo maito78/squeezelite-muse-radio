@@ -119,6 +119,8 @@ struct GDS_Device {
 	void (*DisplayOn)( struct GDS_Device* Device );
 	void (*DisplayOff)( struct GDS_Device* Device );
 	void (*SetLayout)( struct GDS_Device* Device, struct GDS_Layout *Layout );
+	// show the framebuffer rotated down by Shift rows: its last Shift rows appear at the top
+	void (*SetRowShift)( struct GDS_Device* Device, int Shift );
 	// must provide for depth other than 1 (vertical) and 4 (may provide for optimization)
 	void (*DrawPixelFast)( struct GDS_Device* Device, int X, int Y, int Color );
 	void (*DrawBitmapCBR)(struct GDS_Device* Device, uint8_t *Data, int Width, int Height, int Color );

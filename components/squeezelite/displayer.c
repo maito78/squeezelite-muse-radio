@@ -17,6 +17,7 @@
 #include "gds_draw.h"
 #include "gds_image.h"
 #include "led_vu.h"
+#include "monitor.h"
 
 #pragma pack(push, 1)
 
@@ -145,6 +146,14 @@ static uint32_t *grayMap;
 #define LONG_WAKE 		(10*1000)
 #define SB_HEIGHT		32
 
+// Muse Radio: a status bar of our own at the bottom; LMS is told the screen is that much shorter
+#ifdef CONFIG_MUSE_RADIO
+#define STATUS_BAR_H	14
+#else
+#define STATUS_BAR_H	0
+#endif
+#define LMS_HEIGHT		(GDS_GetHeight(display) - STATUS_BAR_H)
+
 // lenght are number of frames, i.e. 2 channels of 16 bits
 #define	FFT_LEN_BIT	7		
 #define	FFT_LEN		(1 << FFT_LEN_BIT)
@@ -248,6 +257,8 @@ static bool (*display_bus_chain)(void *from, enum display_bus_cmd_e cmd);
 static void server(in_addr_t ip, u16_t hport, u16_t cport);
 static void sendSETD(u16_t width, u16_t height, u16_t led_config);
 static void sendANIC(u8_t code);
+static void lms_update(void);
+
 static bool handler(u8_t *data, int len);
 static bool display_bus_handler(void *from, enum display_bus_cmd_e cmd);
 static void vfdc_handler( u8_t *_data, int bytes_read);
@@ -331,7 +342,7 @@ bool sb_displayer_init(void) {
 	if (display) {
 		// need to force height to 32 maximum
 		displayer.width = GDS_GetWidth(display);
-		displayer.height = min(GDS_GetHeight(display), SB_HEIGHT);
+		displayer.height = min(LMS_HEIGHT, SB_HEIGHT);
 	
 		// allocate gray-color mapping if needed;
 		if (GDS_GetMode(display) > GDS_GRAYSCALE) {
@@ -363,7 +374,7 @@ bool sb_displayer_init(void) {
 	}
 	
 	// inform LMS of our screen/led dimensions
-	sendSETD(GDS_GetWidth(display), GDS_GetHeight(display), led_visu.config);
+	sendSETD(GDS_GetWidth(display), LMS_HEIGHT, led_visu.config);
 	
 	dsps_fft2r_init_fc32(meters.fft, FFT_LEN);
 	dsps_wind_hann_f32(meters.hanning, FFT_LEN);
@@ -396,9 +407,12 @@ static bool display_bus_handler(void *from, enum display_bus_cmd_e cmd) {
 	switch (cmd) {
 	case DISPLAY_BUS_TAKE:
 		displayer.owned = false;
+		// AirPlay/Spotify screens use the whole display
+		if (display) GDS_SetRowShift(display, 0);
 		break;
 	case DISPLAY_BUS_GIVE:
 		displayer.owned = true;
+		if (display) GDS_SetRowShift(display, STATUS_BAR_H);
 		break;
 	}
 	
@@ -462,13 +476,14 @@ static void server(in_addr_t ip, u16_t hport, u16_t cport) {
 	sprintf(msg, "%s:%hu", inet_ntoa(ip), hport);
 	// the music server now drives the screen
 	displayer_status_release();
+	if (display && displayer.owned) GDS_SetRowShift(display, STATUS_BAR_H);
 	if (display && displayer.owned) GDS_TextPos(display, GDS_FONT_LINE_1, GDS_TEXT_CENTERED, GDS_TEXT_CLEAR | GDS_TEXT_UPDATE, msg);
 	displayer.dirty = true;
 	
 	xSemaphoreGive(displayer.mutex);
 		
 	// inform new LMS server of our capabilities
-	sendSETD(GDS_GetWidth(display), GDS_GetHeight(display), led_visu.config);
+	sendSETD(GDS_GetWidth(display), LMS_HEIGHT, led_visu.config);
 	
 	if (notify_chain) (*notify_chain)(ip, hport, cport);
 }
@@ -728,7 +743,7 @@ static void grfe_handler( u8_t *data, int len) {
 		}
 		
 		GDS_DrawBitmapCBR(display, data + sizeof(struct grfe_packet), width, displayer.height, GDS_COLOR_WHITE);
-		GDS_Update(display);
+		lms_update();
 	}	
 	
 	xSemaphoreGive(displayer.mutex);
@@ -847,7 +862,7 @@ static void grfg_handler(u8_t *data, int len) {
 	// can only write if we really own display
 	if (displayer.owned) {
 		GDS_DrawBitmapCBR(display, scroller.frame, scroller.back.width, displayer.height, GDS_COLOR_WHITE);
-		GDS_Update(display);
+		lms_update();
 	}	
 		
 	// now we can active scrolling, but only if we are not on a small screen
@@ -1195,17 +1210,17 @@ static void visu_handler( u8_t *data, int len) {
 				visu.width = htonl(pkt->width);
 				visu.height = pkt->height ? pkt->height : displayer.height;
 				visu.col = pkt->col < 0 ? displayer.width + pkt->col : pkt->col;
-				visu.row = pkt->row < 0 ? GDS_GetHeight(display) + pkt->row : pkt->row;
+				visu.row = pkt->row < 0 ? LMS_HEIGHT + pkt->row : pkt->row;
 				visu.border =  htonl(pkt->border);
 				bars = htonl(pkt->bars);
 				visu.spectrum_scale = htonl(pkt->spectrum_scale) / 100.;
 			} else {
 				// full screen visu, try to optimize orientation/shape
 				visu.width = htonl(pkt->full.width);
-				visu.height = GDS_GetHeight(display);					
+				visu.height = LMS_HEIGHT;					
 				
 				// do we have enough height to play with layout
-				if (GDS_GetHeight(display) > displayer.height) {
+				if (LMS_HEIGHT > displayer.height) {
 					// by default, use up to the bottom of the display
 					visu.height -= displayer.height;					
 					visu.row = displayer.height;
@@ -1234,7 +1249,7 @@ static void visu_handler( u8_t *data, int len) {
 		} else {
 			// classical (screensaver) mode, don't try to optimize screen usage & force some params
 			visu.row = 0;
-			visu.height = GDS_GetHeight(display);
+			visu.height = LMS_HEIGHT;
 			visu.width = displayer.width;				
 			visu.spectrum_scale = 0.25;				
 			if (visu.mode == VISU_SPECTRUM) {
@@ -1398,7 +1413,7 @@ static void displayer_task(void *args) {
 		}
 		
 		// need to make sure we own display
-		if (display && displayer.owned) GDS_Update(display);
+		if (display && displayer.owned) lms_update();
 		else if (!led_display) displayer.wake = LONG_WAKE;
 	
 		// release semaphore and sleep what's needed
@@ -1410,3 +1425,71 @@ static void displayer_task(void *args) {
 		displayer.wake -= sleep;
 	}	
 }	
+
+/****************************************************************************************
+ * Status bar (Muse Radio): Wi-Fi signal on the left, battery on the right. It is drawn in the
+ * last rows of the framebuffer, below the LMS area, and the driver's row shift shows those rows
+ * at the top of the panel, so nothing LMS draws needs to move. Redrawn with every LMS screen
+ * update, since LMS frames and artwork may paint over it.
+ */
+#if STATUS_BAR_H
+#include "esp_wifi.h"
+#include "gds_font.h"
+
+#define BAR_BG		0x18E3
+#define BAR_LINE	0x4208
+#define BAR_DIM		0x52AA
+#define BAR_LOW		0xF800	// red fill when the battery is below 15%
+
+static void fill(int l, int t, int r, int b, int color) {
+	for (int y = t; y <= b; y++) for (int x = l; x <= r; x++) GDS_DrawPixel(display, x, y, color);
+}
+
+static void status_bar(void) {
+	int w = GDS_GetWidth(display), h = GDS_GetHeight(display), top = h - STATUS_BAR_H;
+	fill(0, top, w - 1, h - 1, BAR_BG);
+	// the bar is shown at the top of the panel: its last row is the edge towards LMS
+	fill(0, h - 1, w - 1, h - 1, BAR_LINE);
+
+	// Wi-Fi: dot and 3 arcs (lit by signal strength), white on the bar, unlit ones dimmed
+	wifi_ap_record_t ap;
+	int arcs = -1;
+	if (esp_wifi_sta_get_ap_info(&ap) == ESP_OK) arcs = ap.rssi > -60 ? 3 : ap.rssi > -70 ? 2 : ap.rssi > -80 ? 1 : 0;
+	int ox = 12, oy = h - 3;
+	for (int y = top + 1; y <= oy; y++) for (int x = ox - 9; x <= ox + 9; x++) {
+		int dx = x - ox, dy = oy - y;
+		float d = sqrtf(dx * dx + dy * dy);
+		if (d <= 1.2f) {
+			GDS_DrawPixel(display, x, y, arcs >= 0 ? GDS_COLOR_WHITE : BAR_DIM);
+			continue;
+		}
+		// 90 degree wedge pointing up
+		if (abs(dx) > dy) continue;
+		for (int k = 0; k < 3; k++) {
+			float r = 3.5f + k * 3;
+			if (d >= r - 0.7f && d <= r + 0.7f) GDS_DrawPixel(display, x, y, k < arcs ? GDS_COLOR_WHITE : BAR_DIM);
+		}
+	}
+
+	// battery: white outline and fill (red below 15%), no number
+	int percent = battery_icon_svc() ? battery_percent_svc() : -1;
+	if (percent >= 0) {
+		int x = w - 22, y = top + 4;
+		fill(x, y, x + 16, y, GDS_COLOR_WHITE);
+		fill(x, y + 7, x + 16, y + 7, GDS_COLOR_WHITE);
+		fill(x, y, x, y + 7, GDS_COLOR_WHITE);
+		fill(x + 16, y, x + 16, y + 7, GDS_COLOR_WHITE);
+		fill(x + 17, y + 2, x + 18, y + 5, GDS_COLOR_WHITE);
+		int bar = (13 * percent + 50) / 100;
+		if (percent > 0 && bar < 1) bar = 1;
+		if (bar) fill(x + 2, y + 2, x + 1 + bar, y + 5, percent < 15 ? BAR_LOW : GDS_COLOR_WHITE);
+	}
+}
+#endif
+
+static void lms_update(void) {
+#if STATUS_BAR_H
+	status_bar();
+#endif
+	GDS_Update(display);
+}

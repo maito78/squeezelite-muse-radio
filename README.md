@@ -49,7 +49,8 @@ red is left and click. On the test screen, turn to fix the colors if needed, cli
 | Install | several files at different addresses | one image that starts straight into the player |
 | Wi-Fi | one try, then back to setup mode, with no hint | 5 tries, WPA3 support, the reason of a failure on screen |
 | Status screen | – | each step on screen: setup Wi-Fi name and password, connecting, IP address, looking for LMS |
-| Battery | not read (the gauge is on ADC2) | read on ADC2 |
+| Battery | not read (the gauge is on ADC2) | read on ADC2, shown as a gauge in the status bar (red below 15%) |
+| Status bar | – | a thin bar on top with Wi-Fi signal and battery, drawn by the radio itself |
 | Calibration | – | on-screen menu with a test screen |
 | Logs | internal serial port only | also on the USB-C port |
 
@@ -57,8 +58,8 @@ red is left and click. On the test screen, turn to fix the colors if needed, cli
 
 The radio behaves like a classic Squeezebox: **LMS does the thinking.**
 
-- **Screen:** LMS draws every screen (menus, Now Playing, VU meter) as a picture of exactly 316×232 pixels and sends it
-  over the network. The radio shows it, and adds album artwork in color. LMS shows this kind of player one menu item at a
+- **Screen:** LMS draws every screen (menus, Now Playing, VU meter) as a picture of exactly 316×218 pixels and sends it
+  over the network. The radio shows it below its own 14-pixel status bar (Wi-Fi and battery), and adds album artwork in color. LMS shows this kind of player one menu item at a
   time, with a title line on top.
 - **Buttons and knobs:** each press is sent to LMS as a Squeezebox button name (`arrow_down`, `play`, `home`,
   `favorites.hold`…), and LMS decides what it does.

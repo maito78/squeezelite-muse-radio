@@ -25,6 +25,8 @@ extern bool spkfault_svc(void);
 extern void (*battery_handler_svc)(float value, int cells);
 extern float battery_value_svc(void);
 extern uint16_t battery_level_svc(void);
+extern int battery_percent_svc(void);
+extern bool battery_icon_svc(void);
 
 extern monitor_gpio_t * get_spkfault_gpio(); 
 extern monitor_gpio_t * get_jack_insertion_gpio(); 

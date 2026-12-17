@@ -34,11 +34,13 @@ static struct {
 	float sum, avg, scale;
 	int count;
 	int cells, attenuation;
+	int icon;		// draw a battery icon on the LMS screen (1 = yes)
 	TimerHandle_t timer;
 } battery = { 
 	.channel = -1,
 	.unit = 1,
 	.cells = 2,
+	.icon = 1,
 };	
 
 void (*battery_handler_svc)(float value, int cells);
@@ -57,6 +59,30 @@ uint8_t battery_level_svc(void) {
 	// TODO: this is vastly incorrect
 	int level = battery.avg ? (battery.avg - (3.0 * battery.cells)) / ((4.2 - 3.0) * battery.cells) * 100 : 0;
 	return level < 100 ? level : 100;
+}
+
+/****************************************************************************************
+ * Charge in percent from a Li-ion discharge curve (per cell, at rest), -1 without battery
+ */
+int battery_percent_svc(void) {
+	static const float volts[] = { 3.40, 3.50, 3.60, 3.70, 3.75, 3.80, 3.85, 3.90, 3.95, 4.00, 4.10, 4.20 };
+	static const int percent[] = {    0,    5,   12,   25,   35,   45,   55,   63,   72,   80,   92,  100 };
+	if (battery.channel < 0 || battery.avg <= 0 || battery.cells <= 0) return -1;
+	float v = battery.avg / battery.cells;
+	int n = sizeof(volts) / sizeof(*volts);
+	if (v <= volts[0]) return 0;
+	if (v >= volts[n - 1]) return 100;
+	for (int i = 1; i < n; i++) if (v < volts[i]) {
+		return percent[i - 1] + (percent[i] - percent[i - 1]) * (v - volts[i - 1]) / (volts[i] - volts[i - 1]);
+	}
+	return 100;
+}
+
+/****************************************************************************************
+ * Whether the battery icon shall be drawn (bat_config "icon=0" turns it off)
+ */
+bool battery_icon_svc(void) {
+	return battery.icon && battery.channel >= 0;
 }
 
 /****************************************************************************************
@@ -103,6 +129,7 @@ void battery_svc_init(void) {
 		PARSE_PARAM(nvs_item, "atten", '=', battery.attenuation);
 		PARSE_PARAM(nvs_item, "cells", '=', battery.cells);
 		PARSE_PARAM(nvs_item, "unit", '=', battery.unit);
+		PARSE_PARAM(nvs_item, "icon", '=', battery.icon);
 		free(nvs_item);
 	}	
 
