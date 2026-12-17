@@ -25,6 +25,8 @@ Without the installer: write `museradio-full.bin` at address `0x0`, for example 
 
 ## Controls
 
+![Muse Radio controls: what each knob and button does](docs/muse-radio-controls-plain.svg)
+
 | Control | Press / turn | Hold (1 s) |
 |---|---|---|
 | Top knob | turn = volume, click = play/pause | – |
