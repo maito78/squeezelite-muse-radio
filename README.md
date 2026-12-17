@@ -70,11 +70,6 @@ The radio behaves like a classic Squeezebox: **LMS does the thinking.**
 - **Settings:** open the radio's IP address in a browser. Wi-Fi, knobs, buttons, screen size and battery scale are text
   settings you can change without rebuilding.
 
-## Branches
-
-- `muse-radio-plain-squeezebox` (default): the classic interface described here.
-- `muse-radio-pod-ui`: work in progress, with color lists drawn by the radio itself (several lines per screen).
-
 ## Build
 
 ```sh
