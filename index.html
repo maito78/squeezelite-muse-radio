@@ -104,7 +104,7 @@
           </esp-web-install-button>
           <a class="btn" href="https://github.com/maito78/squeezelite-muse-radio/releases/latest">Download the .bin</a>
         </div>
-        <p class="note">Version <span id="version">0.1</span> · plain Squeezebox interface · Squeezelite-esp32 4.3 · Not made by RaspiAudio.</p>
+        <p class="note">Version <span id="version">0.2</span> · plain Squeezebox interface · Squeezelite-esp32 4.3 · Not made by RaspiAudio.</p>
       </div>
       <div class="art">
         <svg viewBox="0 0 320 250" role="img" aria-label="Drawing of the Muse Radio: a box with a screen showing one favorite station, two knobs and four buttons">
@@ -189,7 +189,8 @@
           and the reason shown on screen (wrong password, 5 GHz only, router not answering)</td></tr>
         <tr><td>Status screen</td><td>–</td><td><span class="tag tag-new">new</span> shows each step: setup Wi-Fi name and password,
           connecting, IP address, looking for LMS</td></tr>
-        <tr><td>Battery</td><td>not read</td><td><span class="tag tag-fix">fixed</span> gauge read on the second ADC</td></tr>
+        <tr><td>Battery</td><td>not read</td><td><span class="tag tag-fix">fixed</span> read on the second ADC, shown as a gauge that turns red below 15%</td></tr>
+        <tr><td>Status bar</td><td>–</td><td><span class="tag tag-new">new</span> a thin bar on top with Wi-Fi signal and battery, drawn by the radio itself</td></tr>
         <tr><td>Calibration</td><td>–</td><td><span class="tag tag-new">new</span> on-screen menu with a test screen</td></tr>
         <tr><td>Logs</td><td>internal serial port only</td><td><span class="tag tag-new">new</span> also on the USB-C port</td></tr>
       </tbody>
@@ -203,7 +204,7 @@
         <code>home</code>…</div>
       <div class="arrow" aria-hidden="true">→</div>
       <div class="box"><b>Music server (LMS)</b>Decides what happens, finds the music, and draws every screen as a picture of exactly
-        316 × 232 pixels.</div>
+        316 × 218 pixels, shown below the radio's own status bar.</div>
       <div class="arrow" aria-hidden="true">→</div>
       <div class="box"><b>Radio</b>Plays the stream through the ES8388 codec and shows the picture, with artwork in color.</div>
     </div>
