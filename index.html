@@ -148,7 +148,7 @@
           <code>192.168.4.1</code> and choose your home network. The radio retries 5 times and tells you why if it fails.</p></div>
       <div class="panel"><span class="step">4</span><h3>Add a music server</h3>
         <p>Run <a href="https://lyrion.org">Lyrion Music Server</a> (LMS) on a computer or NAS, and install its <b>SqueezeESP32</b> plugin
-          for artwork and VU meters. AirPlay and Spotify Connect work without a server.</p></div>
+          for artwork and VU meters. AirPlay and Spotify Connect should work without a server, but are not tested yet.</p></div>
     </div>
 
     <h2 class="section" id="controls">Controls</h2>
@@ -213,7 +213,7 @@
         firmware reads that pin about 30 times a second and turns each voltage band into a virtual button, so the normal button settings work.</p></div>
       <div class="panel"><h3>One menu item per screen</h3><p>LMS shows "classic" players one item at a time, with a title line on top. That's
         how the original Squeezebox worked.</p></div>
-      <div class="panel"><h3>Without a server</h3><p>AirPlay (from an iPhone or Mac) and Spotify Connect play directly. Bluetooth isn't possible:
+      <div class="panel"><h3>Without a server</h3><p>AirPlay (from an iPhone or Mac) and Spotify Connect should play directly, but are <b>not tested yet</b> on the Muse Radio. Bluetooth isn't possible:
         the ESP32-S3 chip has no classic Bluetooth.</p></div>
       <div class="panel"><h3>Settings</h3><p>Open the radio's IP address in a browser. Wi-Fi, knobs, buttons, screen size and battery
         scale are all text settings you can change without building anything.</p></div>
