@@ -1,3 +1,87 @@
+# Squeezelite for the RaspiAudio Muse Radio (ESP32-S3)
+
+**An unofficial Squeezelite build made for the [RaspiAudio Muse Radio](https://raspiaudio.com).** Every button and both
+knobs work, the picture fits the screen, and the battery gauge reads correctly. The radio becomes a Squeezebox player for
+[Lyrion Music Server](https://lyrion.org) (LMS), and also plays AirPlay and Spotify Connect.
+
+**[⚡ Install it from your browser](https://maito78.github.io/squeezelite-muse-radio/)** (Chrome, Edge or Brave) ·
+[Download the image](https://github.com/maito78/squeezelite-muse-radio/releases/latest) ·
+[Technical notes](MUSE_RADIO.md)
+
+> Not made or supported by RaspiAudio. Based on [squeezelite-esp32](https://github.com/sle118/squeezelite-esp32) and
+> RaspiAudio's fork of it. Installing firmware is at your own risk.
+
+## Install
+
+1. Connect the radio to a computer with a USB-C **data** cable.
+2. Open the [installer page](https://maito78.github.io/squeezelite-muse-radio/), click **Install on Muse Radio** and pick
+   the radio's port. On the first install, choose **erase**.
+3. The screen shows what to do next: join the Wi-Fi `squeezelite-xxxxxx` (password `squeezelite`), open `192.168.4.1`
+   and choose your home network.
+4. In LMS, install the **SqueezeESP32** plugin (artwork, VU meter, spectrum).
+
+Without the installer: write `museradio-full.bin` at address `0x0`, for example with
+[esptool-js](https://espressif.github.io/esptool-js/) or `esptool.py --chip esp32s3 write_flash 0x0 museradio-full.bin`.
+
+## Controls
+
+| Control | Press / turn | Hold (1 s) |
+|---|---|---|
+| Top knob | turn = volume, click = play/pause | – |
+| Lower knob | turn = move in the list, click = open | add to queue |
+| ✓ | **play** the selected station, album or song (resume on Now Playing) | add to Favorites |
+| Button 3 | back | Home |
+| Button 1 | Home (My Music, Radio, Favorites…) | power on/off |
+| Button 2 | Now Playing | Favorites |
+
+**Screen calibration** (rarely needed): hold button 1 while the radio starts. For each edge, turn the lower knob until no
+red is left and click. On the test screen, turn to fix the colors if needed, click to save, hold to cancel.
+
+## What this build fixes
+
+| Part | Before | Now |
+|---|---|---|
+| Buttons 1, 2, 3, ✓ | did nothing: they share one analog pin (a resistor ladder) | read as four virtual buttons, with short press and hold |
+| Lower knob | not set up (both knob settings pointed at the top knob) | browses the menus; both knobs turn the right way |
+| Screen | picture drawn on the full 320×240 panel, so the case hid its edges and top lines | sized to the visible 316×232 area; panel memory cleared at start (no stripes); red and blue in the right order |
+| Install | several files at different addresses | one image that starts straight into the player |
+| Wi-Fi | one try, then back to setup mode, with no hint | 5 tries, WPA3 support, the reason of a failure on screen |
+| Status screen | – | each step on screen: setup Wi-Fi name and password, connecting, IP address, looking for LMS |
+| Battery | not read (the gauge is on ADC2) | read on ADC2 |
+| Calibration | – | on-screen menu with a test screen |
+| Logs | internal serial port only | also on the USB-C port |
+
+## How it works
+
+The radio behaves like a classic Squeezebox: **LMS does the thinking.**
+
+- **Screen:** LMS draws every screen (menus, Now Playing, VU meter) as a picture of exactly 316×232 pixels and sends it
+  over the network. The radio shows it, and adds album artwork in color. LMS shows this kind of player one menu item at a
+  time, with a title line on top.
+- **Buttons and knobs:** each press is sent to LMS as a Squeezebox button name (`arrow_down`, `play`, `home`,
+  `favorites.hold`…), and LMS decides what it does.
+- **The four buttons** share one analog pin, each with its own voltage. The firmware reads it about 30 times a second
+  and turns each voltage band into a virtual GPIO (100–103), so the standard button settings work.
+- **Without LMS:** AirPlay and Spotify Connect play directly. Bluetooth isn't possible: the ESP32-S3 has no classic
+  Bluetooth.
+- **Settings:** open the radio's IP address in a browser. Wi-Fi, knobs, buttons, screen size and battery scale are text
+  settings you can change without rebuilding.
+
+## Branches
+
+- `muse-radio-plain-squeezebox` (default): the classic interface described here.
+- `muse-radio-pod-ui`: work in progress, with color lists drawn by the radio itself (several lines per screen).
+
+## Build
+
+```sh
+./build-museradio.sh     # Docker, ESP-IDF 4.4.7; output: build-s3/museradio-full.bin
+```
+
+---
+
+*The original squeezelite-esp32 README follows.*
+
 [![Platform Build](https://github.com/sle118/squeezelite-esp32/actions/workflows/Platform_build.yml/badge.svg)](https://github.com/sle118/squeezelite-esp32/actions/workflows/Platform_build.yml)
 # Squeezelite-esp32
 ## Forewords

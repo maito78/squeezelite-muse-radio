@@ -1,6 +1,6 @@
 # Squeezelite for the RaspiAudio Muse Radio (ESP32-S3)
 
-Branch `muse-radio-s3` of RaspiAudio's squeezelite-esp32 fork (`master-v4.3`, 2025-11-26), with a real
+Branch `muse-radio-plain-squeezebox` of RaspiAudio's squeezelite-esp32 fork (`master-v4.3`, 2025-11-26), with a real
 `MUSE_RADIO` build target. Built with ESP-IDF v4.4.7, the version RaspiAudio's own image used.
 
 ## What this build adds
