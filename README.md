@@ -2,7 +2,8 @@
 
 **An unofficial Squeezelite build made for the [RaspiAudio Muse Radio](https://raspiaudio.com).** Every button and both
 knobs work, the picture fits the screen, and the battery gauge reads correctly. The radio becomes a Squeezebox player for
-[Lyrion Music Server](https://lyrion.org) (LMS), and also plays AirPlay and Spotify Connect.
+[Lyrion Music Server](https://lyrion.org) (LMS). AirPlay and Spotify Connect are included but not tested yet on the Muse
+Radio.
 
 **[⚡ Install it from your browser](https://maito78.github.io/squeezelite-muse-radio/)** (Chrome, Edge or Brave) ·
 [Download the image](https://github.com/maito78/squeezelite-muse-radio/releases/latest) ·
@@ -65,8 +66,8 @@ The radio behaves like a classic Squeezebox: **LMS does the thinking.**
   `favorites.hold`…), and LMS decides what it does.
 - **The four buttons** share one analog pin, each with its own voltage. The firmware reads it about 30 times a second
   and turns each voltage band into a virtual GPIO (100–103), so the standard button settings work.
-- **Without LMS:** AirPlay and Spotify Connect play directly. Bluetooth isn't possible: the ESP32-S3 has no classic
-  Bluetooth.
+- **Without LMS:** AirPlay and Spotify Connect should play directly, but they are **not tested yet** on the Muse Radio.
+  Bluetooth isn't possible: the ESP32-S3 has no classic Bluetooth.
 - **Settings:** open the radio's IP address in a browser. Wi-Fi, knobs, buttons, screen size and battery scale are text
   settings you can change without rebuilding.
 
