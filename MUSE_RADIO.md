@@ -8,19 +8,19 @@ Branch `muse-radio-s3` of RaspiAudio's squeezelite-esp32 fork (`master-v4.3`, 20
 | Part | Stock RaspiAudio image (SQ011024) | This build |
 |---|---|---|
 | Buttons 1, 2, 3, ✓ | not supported (resistor ladder on one ADC pin) | `adckeys` GPIO expander: keys become GPIO 100–103 |
-| Lower knob | not configured (both settings pointed at the top knob) | `rotary_config` A=7,B=6,SW=45: menu browsing, click = select |
-| Screen | 320 px wide, frame hides the edges | 296 px wide, shifted 12 px (`ST7789:y=12`) |
+| Lower knob | not configured (both settings pointed at the top knob) | `rotary_config` A=6,B=7,SW=45: menu browsing, click = select |
+| Screen | 320 px wide, frame hides the edges | 316x232, shifted 5 rows and 1 column (`ST7789:x=5:y=1`), red/blue swapped (`cswap`) |
 | Battery | not supported (gauge is on ADC2) | `bat_config` reads ADC2 (`unit=2`) |
 | Logs | UART only | also on the USB-C port |
 
 Default controls (all editable in the web UI, *Hardware* tab):
 
 - Top knob: volume, click = play/pause
-- Bottom knob (`rotary_config` option `menu`): iPod-style lists. Turn = up/down, click = open/select, hold = play
-- ✓: back; hold = power
-- Button 1: Home (My Music, Radio, Favorites…)
-- Button 2: Now Playing
-- Button 3: Favorites; hold = add the current item to Favorites
+- Bottom knob (`rotary_config` option `menu`): turn = up/down, click = open, hold = add to queue
+- ✓: play the selected item (resume on Now Playing); hold = add to Favorites
+- Button 3: back; hold = Home
+- Button 1: Home; hold = power
+- Button 2: Now Playing; hold = Favorites
 
 Screen calibration: hold button 1 while the radio starts (or console `display_calibrate`). For each edge,
 turn the lower knob until the yellow line is just visible and click; a test screen with border, center cross

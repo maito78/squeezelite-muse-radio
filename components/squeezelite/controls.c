@@ -143,6 +143,9 @@ LMS_CALLBACK(down, ARROW_DOWN, arrow_down)
 LMS_CALLBACK(left, ARROW_LEFT, arrow_left)
 LMS_CALLBACK(right, ARROW_RIGHT, arrow_right)
 
+// add the selected item to the queue, after what is playing
+LMS_CALLBACK(add, ADD, add.single)
+
 LMS_CALLBACK(pre0, PRESET_0, preset_0.single)
 LMS_CALLBACK(pre1, PRESET_1, preset_1.single)
 LMS_CALLBACK(pre2, PRESET_2, preset_2.single)
@@ -181,6 +184,7 @@ const actrls_t LMS_controls = {
 	lms_knob_left, lms_knob_right, lms_knob_push,
 	[BCTRLS_HOME] = lms_home, [BCTRLS_NOW_PLAYING] = lms_now_playing,
 	[BCTRLS_FAVORITES] = lms_favorites, [BCTRLS_FAVORITES_ADD] = lms_favorites_add,
+	[BCTRLS_ADD] = lms_add,
 };
 
 /****************************************************************************************

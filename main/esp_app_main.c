@@ -92,7 +92,7 @@ extern void display_calibration_run(void);
    framebuffer is 296 wide and shifted by 12 columns ("y=" is the column offset when rotated).
    Keys of the resistor ladder (GPIO1 = ADC1 channel 0) appear as GPIO 100..103.
    Battery gauge is GPIO13 = ADC2 channel 2: raw 2000 is empty (3.0V) for one cell. */
-#define DEFAULT_DISPLAY_CONFIG "SPI,width=296,height=240,cs=40,reset=9,back=41,speed=20000000,VFlip,driver=ST7789:y=12,rotate,cswap"
+#define DEFAULT_DISPLAY_CONFIG "SPI,width=316,height=232,cs=40,reset=9,back=41,speed=20000000,VFlip,driver=ST7789:x=5:y=1,rotate,cswap"
 #define DEFAULT_ACTRLS_CONFIG  "buttons"
 #define DEFAULT_BAT_CONFIG     "channel=2,unit=2,scale=6.14,atten=3,cells=1"
 #else

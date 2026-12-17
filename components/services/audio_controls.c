@@ -64,7 +64,7 @@ static const char * actrls_action_s[ ] = { EP(ACTRLS_POWER),EP(ACTRLS_VOLUP),EP(
 									EP(BCTRLS_UP),EP(BCTRLS_DOWN),EP(BCTRLS_LEFT),EP(BCTRLS_RIGHT), 
 									EP(BCTRLS_PS0),EP(BCTRLS_PS1),EP(BCTRLS_PS2),EP(BCTRLS_PS3),EP(BCTRLS_PS4),EP(BCTRLS_PS5),EP(BCTRLS_PS6),EP(BCTRLS_PS7),EP(BCTRLS_PS8),EP(BCTRLS_PS9),
 									EP(KNOB_LEFT),EP(KNOB_RIGHT),EP(KNOB_PUSH), EP(ACTRLS_SLEEP),
-									EP(BCTRLS_HOME),EP(BCTRLS_NOW_PLAYING),EP(BCTRLS_FAVORITES),EP(BCTRLS_FAVORITES_ADD),
+									EP(BCTRLS_HOME),EP(BCTRLS_NOW_PLAYING),EP(BCTRLS_FAVORITES),EP(BCTRLS_FAVORITES_ADD),EP(BCTRLS_ADD),
 									""} ;
 									
 static const char * TAG = "audio controls";
@@ -271,7 +271,7 @@ static void control_rotary_handler(void *client, rotary_event_e event, bool long
 	if (rotary.menu) {
 		if (event == ROTARY_LEFT) action = BCTRLS_UP;
 		else if (event == ROTARY_RIGHT) action = BCTRLS_DOWN;
-		else if (event == ROTARY_PRESSED) action = long_press ? ACTRLS_PLAY : BCTRLS_RIGHT;
+		else if (event == ROTARY_PRESSED) action = long_press ? BCTRLS_ADD : BCTRLS_RIGHT;
 		if (action != ACTRLS_NONE) (*current_controls[action])(pressed);
 		return;
 	}

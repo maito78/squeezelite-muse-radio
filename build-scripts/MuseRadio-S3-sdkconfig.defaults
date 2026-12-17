@@ -32,7 +32,7 @@ CONFIG_ESP_CONSOLE_SECONDARY_USB_SERIAL_JTAG=y
 # Muse Radio hardware defaults (stored in NVS on first boot, editable in the web UI)
 CONFIG_SET_GPIO="46=amp:1,10=jack:0,47=ir"
 CONFIG_VOLUME_ROTARY_ENCODER="A=3,B=42,SW=48"
-CONFIG_ROTARY_ENCODER="A=7,B=6,SW=45,menu"
+CONFIG_ROTARY_ENCODER="A=6,B=7,SW=45,menu"
 CONFIG_GPIO_EXP_CONFIG="model=adckeys,base=100,addr=0,levels=1863:2355:486:930,tolerance=250"
 CONFIG_I2C_CONFIG=""
 CONFIG_SPI_CONFIG="data=8,clk=12,dc=39,host=1,miso=-1"
