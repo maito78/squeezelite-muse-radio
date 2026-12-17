@@ -597,6 +597,135 @@ static int status_wrap(const char *text, int x, int y, int width, int color) {
 	return y;
 }
 
+#ifdef CONFIG_MUSE_RADIO
+/* Muse Radio style, like the installer page: yellow screen, white card with a black outline and a hard shadow,
+   a colored badge for the level. In the body, "N. " starts a numbered step; an indented line (name, password)
+   and a trailing http:// address are shown in a code box. */
+#include "shapes.h"
+#define CARD_YELLOW	0xFF09
+#define CARD_BLACK	0x1082
+#define CARD_WHITE	0xFFFF
+#define CARD_PINK	0xFA74
+#define CARD_CODE	0xFFB8
+#define CARD_DARK	0x39C7
+#define CARD_RED	0xD164
+static const int card_colors[] = { [DISPLAYER_STATUS_INFO] = 0x69FE, [DISPLAYER_STATUS_OK] = 0x1D29,
+								   [DISPLAYER_STATUS_WAIT] = CARD_PINK, [DISPLAYER_STATUS_ERROR] = CARD_RED };
+
+static bool card_style(void) {
+	return GDS_GetWidth(display) >= 300 && GDS_GetHeight(display) >= 200 && GDS_GetDepth(display) == 16;
+}
+
+// <str> in a code box at x,y (body font restored after), returns its width
+static int card_code(int x, int y, const char *str) {
+	GDS_SetFont(display, &Font_liberation_mono_9x15);
+	int w = GDS_FontMeasureString(display, str) + 10, h = GDS_FontGetHeight(display);
+	shape_rrect(x, y - 2, w, h + 4, 4, CARD_BLACK);
+	shape_rrect(x + 1.5f, y - .5f, w - 3, h + 1, 3, CARD_CODE);
+	GDS_FontDrawString(display, x + 5, y, str, CARD_BLACK);
+	GDS_SetFont(display, &Font_droid_sans_fallback_15x17);
+	return w;
+}
+
+static void status_card(enum displayer_status_e level, const char *heading, char *text) {
+	int width = GDS_GetWidth(display), height = GDS_GetHeight(display);
+	GDS_Clear(display, CARD_YELLOW);
+
+	// header: little radio, name (bold: drawn twice), version
+	shape_rrect(8, 6, 24, 17, 4, CARD_BLACK); shape_rrect(10, 8, 20, 13, 3, CARD_PINK);
+	shape_rrect(12, 10, 10, 9, 1, CARD_BLACK); shape_circle(26, 12.5f, 2.2f, CARD_WHITE); shape_circle(26, 17.5f, 2.2f, CARD_YELLOW);
+	GDS_SetFont(display, &Font_droid_sans_fallback_15x17);
+	GDS_FontDrawString(display, 38, 6, "Muse Radio", CARD_BLACK);
+	GDS_FontDrawString(display, 39, 6, "Muse Radio", CARD_BLACK);
+	GDS_SetFont(display, &Font_droid_sans_fallback_11x13);
+	const char *version = "v" MUSE_RADIO_VERSION;
+	GDS_FontDrawString(display, width - 8 - GDS_FontMeasureString(display, version), 9, version, CARD_DARK);
+
+	// card with a hard shadow, red for errors
+	int cx = 8, cy = 30, cw = width - 20, ch = height - 42;
+	shape_rrect(cx + 5, cy + 5, cw, ch, 9, level == DISPLAYER_STATUS_ERROR ? CARD_RED : CARD_BLACK);
+	shape_rrect(cx, cy, cw, ch, 9, CARD_BLACK);
+	shape_rrect(cx + 2, cy + 2, cw - 4, ch - 4, 7, CARD_WHITE);
+
+	// badge: i, check, three dots or !
+	float bx = cx + 24, by = cy + 25;
+	shape_circle(bx, by, 15.5f, CARD_BLACK);
+	shape_circle(bx, by, 13, card_colors[level]);
+	switch (level) {
+	case DISPLAYER_STATUS_OK:
+		shape_line(bx - 6, by, bx - 2, by + 5, 3.2f, CARD_WHITE);
+		shape_line(bx - 2, by + 5, bx + 7, by - 5, 3.2f, CARD_WHITE);
+		break;
+	case DISPLAYER_STATUS_ERROR:
+		shape_line(bx, by - 7, bx, by + 2, 3.4f, CARD_WHITE);
+		shape_circle(bx, by + 7, 2, CARD_WHITE);
+		break;
+	case DISPLAYER_STATUS_WAIT:
+		for (int i = -1; i <= 1; i++) shape_circle(bx + i * 6, by, 2.2f, CARD_WHITE);
+		break;
+	default:
+		shape_circle(bx, by - 6.5f, 2, CARD_WHITE);
+		shape_line(bx, by - 2, bx, by + 7, 3.4f, CARD_WHITE);
+		break;
+	}
+
+	// heading
+	int y = cy + 12;
+	if (heading) {
+		GDS_SetFont(display, &Font_droid_sans_fallback_24x28);
+		y = status_wrap(heading, cx + 48, y, cw - 60, CARD_BLACK);
+	}
+	if (y < cy + 48) y = cy + 48;
+	y += 6;
+
+	// body, line by line
+	GDS_SetFont(display, &Font_droid_sans_fallback_15x17);
+	int x0 = cx + 14, maxw = cw - 28;
+	bool in_step = false;
+	for (char *line = text, *next; line && y < cy + ch - 10; line = next) {
+		if ((next = strchr(line, '\n')) != NULL) *next++ = '\0';
+		bool indent = line[0] == ' ' && line[1] == ' ';
+		while (*line == ' ') line++;
+		if (!*line) { y += 6; continue; }
+
+		int x = x0;
+		if (isdigit((int) line[0]) && line[1] == '.' && line[2] == ' ') {
+			char digit[2] = { line[0], '\0' };
+			shape_circle(x + 8, y + 8, 8.5f, CARD_BLACK);
+			GDS_SetFont(display, &Font_droid_sans_fallback_11x13);
+			GDS_FontDrawString(display, x + 8 - GDS_FontMeasureString(display, digit) / 2, y + 2, digit, CARD_YELLOW);
+			GDS_SetFont(display, &Font_droid_sans_fallback_15x17);
+			x += 22; line += 3;
+			in_step = true;
+		} else if (indent && in_step) x += 22;
+		else in_step = false;
+
+		char *url = strstr(line, "http://");
+		if (indent) {
+			if (!strncmp(line, "password: ", 10)) {
+				GDS_FontDrawString(display, x, y, "password:", CARD_BLACK);
+				x += GDS_FontMeasureString(display, "password: ") + 2;
+				line += 10;
+			}
+			card_code(x, y, line);
+			y += 22;
+		} else if (url) {
+			*url = '\0';
+			if (*line) {
+				GDS_FontDrawString(display, x, y, line, CARD_BLACK);
+				x += GDS_FontMeasureString(display, line) + 4;
+			}
+			card_code(x, y, url + 7);
+			y += 22;
+		} else {
+			y = status_wrap(line, x, y, maxw - (x - x0), CARD_BLACK) + 2;
+		}
+	}
+
+	GDS_Update(display);
+}
+#endif
+
 void displayer_status(enum displayer_status_e level, const char *heading, const char *body, ...) {
 	if (!display || status.released || GDS_GetWidth(display) < 128 || GDS_GetHeight(display) < 64) return;
 	if (!status.mutex) status.mutex = xSemaphoreCreateMutex();
@@ -621,6 +750,13 @@ void displayer_status(enum displayer_status_e level, const char *heading, const 
 		text = NULL;
 		goto done;
 	}
+
+#ifdef CONFIG_MUSE_RADIO
+	if (card_style()) {
+		status_card(level, heading, text);
+		goto done;
+	}
+#endif
 
 	int width = GDS_GetWidth(display), height = GDS_GetHeight(display), margin = 6;
 	bool big = height >= 160;

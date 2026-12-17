@@ -694,7 +694,7 @@ static bool network_wifi_retry(wifi_event_sta_disconnected_t* s) {
         s->reason == WIFI_REASON_ASSOC_LEAVE || s->reason == WIFI_REASON_ROAMING) return false;
     connect_attempt++;
     ESP_LOGW(TAG, "Connection to %s failed (%d), attempt %d of %d", connect_ssid, s->reason, connect_attempt, WIFI_CONNECT_ATTEMPTS);
-    displayer_status(DISPLAYER_STATUS_WAIT, "Connecting to Wi-Fi", "%s\nattempt %d of %d", connect_ssid, connect_attempt, WIFI_CONNECT_ATTEMPTS);
+    displayer_status(DISPLAYER_STATUS_WAIT, "Connecting to Wi-Fi", "   %s\nattempt %d of %d", connect_ssid, connect_attempt, WIFI_CONNECT_ATTEMPTS);
     if (!retry_timer) retry_timer = xTimerCreate("wifiRetry", pdMS_TO_TICKS(WIFI_RETRY_DELAY_MS), pdFALSE, NULL, network_wifi_retry_timer);
     xTimerStart(retry_timer, portMAX_DELAY);
     return true;
@@ -730,7 +730,7 @@ static void network_wifi_status_disconnected(wifi_event_sta_disconnected_t* s) {
             hint = get_disconnect_code_desc(s->reason);
             break;
     }
-    displayer_status(DISPLAYER_STATUS_ERROR, "Wi-Fi connection failed", "%s\n%s (code %d)", ssid, hint, s->reason);
+    displayer_status(DISPLAYER_STATUS_ERROR, "Wi-Fi connection failed", "   %s\n%s (code %d)", ssid, hint, s->reason);
 }
 
 static void network_wifi_event_handler(void* arg, esp_event_base_t event_base, int32_t event_id, void* event_data) {
@@ -1240,7 +1240,7 @@ esp_err_t network_wifi_connect(const char* ssid, const char* password) {
     }
     if (err == ESP_OK) {
         ESP_LOGI(TAG, "Wifi Connecting to %s...", ssid);
-        displayer_status(DISPLAYER_STATUS_WAIT, "Connecting to Wi-Fi", "%s", ssid);
+        displayer_status(DISPLAYER_STATUS_WAIT, "Connecting to Wi-Fi", "   %s", ssid);
         strlcpy(connect_ssid, ssid, sizeof(connect_ssid));
         if (retry_timer) xTimerStop(retry_timer, 0);
         connect_attempt = 1;
