@@ -69,6 +69,8 @@
     .flow .box b { display: block; font-size: 18px; }
     .flow .arrow { align-self: center; font-size: 30px; font-weight: 800; }
 
+    .diagram { margin: 0 0 22px; border: 3px solid #111; border-radius: var(--radius); box-shadow: var(--shadow); overflow: hidden; background: #ffe14d; }
+    .diagram img { display: block; width: 100%; height: auto; }
     .foot { border-top: 3px solid #111; font-size: 14px; padding: 20px 16px 44px; margin-top: 44px; }
     @media (max-width: 800px) {
       .hero { flex-direction: column-reverse; align-items: flex-start; } .art { flex-basis: auto; width: 230px; }
@@ -152,6 +154,8 @@
     <h2 class="section" id="controls">Controls</h2>
     <p class="lead">Browse with the lower knob like an iPod, play with ✓. Short press and hold (1 second) do different things.
       Everything can be changed in the radio's web page (<em>Hardware</em> tab).</p>
+    <figure class="diagram"><img src="muse-radio-controls.svg" width="1400" height="820" loading="lazy"
+      alt="Muse Radio controls: screen and check button on the left, the two knobs on the right, buttons 1, 2 and 3 below"></figure>
     <div class="table-wrap"><table class="table">
       <thead><tr><th>Control</th><th>Press / turn</th><th>Hold</th></tr></thead>
       <tbody>
