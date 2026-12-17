@@ -47,7 +47,7 @@ red is left and click. On the test screen, turn to fix the colors if needed, cli
 | Lower knob | not set up (both knob settings pointed at the top knob) | browses the menus; both knobs turn the right way |
 | Screen | picture drawn on the full 320×240 panel, so the case hid its edges and top lines | sized to the visible 316×232 area; panel memory cleared at start (no stripes); red and blue in the right order |
 | Install | several files at different addresses | one image that starts straight into the player |
-| Wi-Fi | one try, then back to setup mode, with no hint | 5 tries, WPA3 support, the reason of a failure on screen |
+| Wi-Fi | one try, then back to setup mode, with no hint; password lost at every flash | 5 tries, WPA3 support, the reason of a failure on screen; saved networks kept when you flash an update |
 | Status screen | – | each step on screen: setup Wi-Fi name and password, connecting, IP address, looking for LMS |
 | Battery | not read (the gauge is on ADC2) | read on ADC2, shown as a gauge in the status bar (red below 15%) |
 | Status bar | – | a thin bar on top with Wi-Fi signal and battery, drawn by the radio itself |

@@ -50,6 +50,13 @@ enum displayer_status_e { DISPLAYER_STATUS_INFO, DISPLAYER_STATUS_OK, DISPLAYER_
 void displayer_status(enum displayer_status_e level, const char *heading, const char *body, ...);
 void displayer_status_release(void);
 void displayer_status_title(const char *title);	// NULL restores the default
+void displayer_status_hold(bool hold);			// true: keep the latest message for later; false: show it now
+bool displayer_status_is_released(void);
+
+/* Muse Radio start-up animation (color screens of at least 300x220), in its own task:
+   status messages posted while it runs are shown when it ends. */
+#define MUSE_RADIO_VERSION "0.1.1"
+void displayer_splash(void);
 
 /* Screen calibration: the radio restarts with the whole panel as framebuffer, the user moves
    each edge with the knob, then the visible area is saved in display_config.

@@ -427,6 +427,8 @@ void app_main()
 #ifdef CONFIG_MUSE_RADIO
 	// holding button 1 (first key of the resistor ladder) at startup opens the screen calibration
 	if (!is_recovery_running && gpio_get_level_x(100) == 0) display_calibration_request();
+	// start-up animation in its own task: the start-up goes on, status messages wait for it
+	if (!is_recovery_running) displayer_splash();
 #endif
 	MEMTRACE_PRINT_DELTA();
 	char *target = config_alloc_get_str("target", CONFIG_TARGET, NULL);

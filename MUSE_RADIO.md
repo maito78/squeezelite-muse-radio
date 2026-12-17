@@ -12,6 +12,7 @@ Branch `muse-radio-plain-squeezebox` of RaspiAudio's squeezelite-esp32 fork (`ma
 | Screen | 320 px wide, frame hides the edges | 316x232, shifted 5 rows and 1 column (`ST7789:x=5:y=1`), red/blue swapped (`cswap`) |
 | Battery | not supported (gauge is on ADC2) | `bat_config` reads ADC2 (`unit=2`); shown in the status bar (`icon=0` hides it) |
 | Status bar | – | top 14 px drawn by the radio (Wi-Fi arcs, battery gauge, red below 15%); LMS is told the screen is 316×218 and the driver shifts its picture down (`GDS_SetRowShift`) |
+| Wi-Fi networks | saved in the `nvs` partition (0x9000), which flashing the full image erases | saved in the `settings` partition, namespace `wifi` (`aplist` for the list): kept across flashes |
 | Logs | UART only | also on the USB-C port |
 
 Default controls (all editable in the web UI, *Hardware* tab):

@@ -550,6 +550,8 @@ char * display_get_supported_drivers(void){
 static struct {
 	SemaphoreHandle_t mutex;
 	bool released;
+	bool hold;					// the splash owns the screen: keep the latest message
+	struct { bool set; enum displayer_status_e level; char *heading, *text; } held;
 } status = { };
 
 #ifdef CONFIG_MUSE_RADIO
@@ -609,6 +611,16 @@ void displayer_status(enum displayer_status_e level, const char *heading, const 
 
 	xSemaphoreTake(status.mutex, portMAX_DELAY);
 	if (status.released) goto done;
+	if (status.hold) {
+		free(status.held.heading);
+		free(status.held.text);
+		status.held.set = true;
+		status.held.level = level;
+		status.held.heading = heading ? strdup(heading) : NULL;
+		status.held.text = text;
+		text = NULL;
+		goto done;
+	}
 
 	int width = GDS_GetWidth(display), height = GDS_GetHeight(display), margin = 6;
 	bool big = height >= 160;
@@ -644,6 +656,26 @@ void displayer_status(enum displayer_status_e level, const char *heading, const 
 done:
 	xSemaphoreGive(status.mutex);
 	free(text);
+}
+
+void displayer_status_hold(bool hold) {
+	if (!status.mutex) status.mutex = xSemaphoreCreateMutex();
+	xSemaphoreTake(status.mutex, portMAX_DELAY);
+	status.hold = hold;
+	typeof(status.held) held = status.held;
+	if (!hold) memset(&status.held, 0, sizeof(status.held));
+	xSemaphoreGive(status.mutex);
+
+	// show what arrived during the hold
+	if (!hold && held.set) {
+		displayer_status(held.level, held.heading, held.text ? "%s" : NULL, held.text);
+		free(held.heading);
+		free(held.text);
+	}
+}
+
+bool displayer_status_is_released(void) {
+	return status.released;
 }
 
 void displayer_status_release(void) {

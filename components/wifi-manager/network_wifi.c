@@ -31,7 +31,11 @@ static inline const char* password_string(const wifi_sta_config_t* sta);
 cJSON* accessp_cjson = NULL;
 
 static const char TAG[] = "network_wifi";
-const char network_wifi_nvs_namespace[] = "config";
+/* Muse Radio: known networks live in the "settings" partition (near the end of the flash) instead of the default
+ * "nvs" partition at 0x9000, which the single image museradio-full.bin overwrites at every flash. The settings
+ * already use the "config" namespace there, so the Wi-Fi data gets its own: clearing it never touches the settings. */
+#define WIFI_NVS_PARTITION settings_partition
+const char network_wifi_nvs_namespace[] = "wifi";
 const char ap_list_nsv_namespace[] = "aplist";
 /* rrm ctx */
 //Roaming support - int rrm_ctx = 0;
@@ -399,7 +403,7 @@ esp_err_t network_wifi_delete_ap(const char* key) {
         }
     }
     ESP_LOGD(TAG, "Removing network %s from the flash AP list", key);
-    esp_err = erase_nvs_for_partition(NVS_DEFAULT_PART_NAME, ap_list_nsv_namespace, it->ssid);
+    esp_err = erase_nvs_for_partition(WIFI_NVS_PARTITION, ap_list_nsv_namespace, it->ssid);
     if (esp_err != ESP_OK) {
         messaging_post_message(MESSAGING_ERROR, MESSAGING_CLASS_SYSTEM, "Deleting network entry %s error (%s). Error %s", key, ap_list_nsv_namespace, esp_err_to_name(esp_err));
     }
@@ -409,7 +413,7 @@ esp_err_t network_wifi_delete_ap(const char* key) {
 }
 
 esp_err_t network_wifi_erase_legacy() {
-    esp_err_t err = erase_nvs_partition(NVS_DEFAULT_PART_NAME, network_wifi_nvs_namespace);
+    esp_err_t err = erase_nvs_partition(WIFI_NVS_PARTITION, network_wifi_nvs_namespace);
     if (err == ESP_OK) {
         ESP_LOGW(TAG, "Erased wifi configuration. Disconnecting from network");
         if ((err = esp_wifi_disconnect()) != ESP_OK) {
@@ -421,13 +425,13 @@ esp_err_t network_wifi_erase_legacy() {
 
 esp_err_t network_wifi_erase_known_ap() {
     network_wifi_empty_known_list();
-    esp_err_t err = erase_nvs_partition(NVS_DEFAULT_PART_NAME, ap_list_nsv_namespace);
+    esp_err_t err = erase_nvs_partition(WIFI_NVS_PARTITION, ap_list_nsv_namespace);
     return err;
 }
 
 esp_err_t network_wifi_write_ap(const char* key, const char* value, size_t size) {
     size_t size_override = size > 0 ? size : strlen(value) + 1;
-    esp_err_t esp_err = store_nvs_value_len_for_partition(NVS_DEFAULT_PART_NAME, ap_list_nsv_namespace, NVS_TYPE_BLOB, key, value, size_override);
+    esp_err_t esp_err = store_nvs_value_len_for_partition(WIFI_NVS_PARTITION, ap_list_nsv_namespace, NVS_TYPE_BLOB, key, value, size_override);
     if (esp_err != ESP_OK) {
         messaging_post_message(MESSAGING_ERROR, MESSAGING_CLASS_SYSTEM, "%s (%s). Error %s", key, network_wifi_nvs_namespace, esp_err_to_name(esp_err));
     }
@@ -435,7 +439,7 @@ esp_err_t network_wifi_write_ap(const char* key, const char* value, size_t size)
 }
 esp_err_t network_wifi_write_nvs(const char* key, const char* value, size_t size) {
     size_t size_override = size > 0 ? size : strlen(value) + 1;
-    esp_err_t esp_err = store_nvs_value_len_for_partition(NVS_DEFAULT_PART_NAME, network_wifi_nvs_namespace, NVS_TYPE_BLOB, key, value, size_override);
+    esp_err_t esp_err = store_nvs_value_len_for_partition(WIFI_NVS_PARTITION, network_wifi_nvs_namespace, NVS_TYPE_BLOB, key, value, size_override);
     if (esp_err != ESP_OK) {
         messaging_post_message(MESSAGING_ERROR, MESSAGING_CLASS_SYSTEM, "%s (%s). Error %s", key, network_wifi_nvs_namespace, esp_err_to_name(esp_err));
     }
@@ -450,7 +454,7 @@ esp_err_t network_wifi_store_ap_json(known_access_point_t* item) {
 
     if ((err = network_wifi_alloc_ap_json(item, &json_string)) == ESP_OK) {
         // get any existing entry from the nvs and compare
-        char* existing = get_nvs_value_alloc_for_partition(NVS_DEFAULT_PART_NAME, ap_list_nsv_namespace, NVS_TYPE_BLOB, item->ssid, &size);
+        char* existing = get_nvs_value_alloc_for_partition(WIFI_NVS_PARTITION, ap_list_nsv_namespace, NVS_TYPE_BLOB, item->ssid, &size);
         if (!existing || strncmp(existing, json_string, strlen(json_string)) != 0) {
             ESP_LOGI(TAG, "SSID %s was changed or is new. Committing to flash", item->ssid);
             err = network_wifi_write_ap(item->ssid, json_string, 0);
@@ -576,7 +580,7 @@ void network_wifi_load_known_access_points() {
         ESP_LOGW(TAG, "Access points already loaded");
         return;
     }
-    nvs_iterator_t it = nvs_entry_find(NVS_DEFAULT_PART_NAME, ap_list_nsv_namespace, NVS_TYPE_ANY);
+    nvs_iterator_t it = nvs_entry_find(WIFI_NVS_PARTITION, ap_list_nsv_namespace, NVS_TYPE_ANY);
     if (it == NULL) {
         ESP_LOGW(TAG, "No known access point found");
         return;
@@ -585,7 +589,7 @@ void network_wifi_load_known_access_points() {
         nvs_entry_info_t info;
         nvs_entry_info(it, &info);
         if (strstr(info.namespace_name, ap_list_nsv_namespace)) {
-            void* value = get_nvs_value_alloc_for_partition(NVS_DEFAULT_PART_NAME, ap_list_nsv_namespace, info.type, info.key, &size);
+            void* value = get_nvs_value_alloc_for_partition(WIFI_NVS_PARTITION, ap_list_nsv_namespace, info.type, info.key, &size);
             if (value == NULL) {
                 ESP_LOGE(TAG, "nvs read failed for %s.", info.key);
             } else if ((esp_err = network_wifi_add_json_entry(value)) != ESP_OK) {
@@ -607,7 +611,7 @@ esp_err_t network_wifi_get_blob(void* target, size_t size, const char* key) {
         return ESP_ERR_INVALID_ARG;
     }
     memset(target, 0x00, size);
-    char* value = (char*)get_nvs_value_alloc_for_partition(NVS_DEFAULT_PART_NAME, network_wifi_nvs_namespace, NVS_TYPE_BLOB, key, &found_size);
+    char* value = (char*)get_nvs_value_alloc_for_partition(WIFI_NVS_PARTITION, network_wifi_nvs_namespace, NVS_TYPE_BLOB, key, &found_size);
     if (!value) {
         ESP_LOGD(TAG,"nvs key %s not found.", key);
         esp_err = ESP_FAIL;
